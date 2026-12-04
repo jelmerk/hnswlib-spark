@@ -8,7 +8,8 @@ import scala.collection.{mutable, Seq}
 import scala.concurrent.{Await, Future}
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration.Duration
-import scala.util.Random
+import scala.util.{Random, Try}
+import scala.util.control.NonFatal
 
 import com.github.jelmerk.registration.PartitionAndReplica
 import com.github.jelmerk.spark.knn.Codec
@@ -69,11 +70,11 @@ class IndexClient[TId, TVector, TDistance](
       val responseStreamObserver = new StreamObserverAdapter[SearchResponse]()
       val requestStreamObserver  = client.search(responseStreamObserver)
 
-      (requestStreamObserver, responseStreamObserver: Iterator[SearchResponse])
+      (requestStreamObserver, responseStreamObserver)
     }.unzip
 
     threadPool.submit(new Runnable {
-      override def run(): Unit = {
+      override def run(): Unit = try {
         val queriesIterator = queries.iterator
 
         for {
@@ -89,6 +90,10 @@ class IndexClient[TId, TVector, TDistance](
             observer.onCompleted()
           }
         }
+      } catch {
+        case NonFatal(t) =>
+          requestObservers.foreach(observer => Try(observer.onError(t)))
+          responseIterators.foreach(_.onError(t))
       }
     })
 
@@ -151,6 +156,7 @@ class IndexClient[TId, TVector, TDistance](
     }
 
     override def onCompleted(): Unit = {
+      queue.add(Left(new IllegalStateException("Search stream completed before all results were received.")))
       done.set(true)
     }
 
@@ -168,7 +174,7 @@ class IndexClient[TId, TVector, TDistance](
 
   private class ResultsIterator(
       iterator: Iterator[(Option[Seq[Int]], Row)],
-      partitionIterators: IndexedSeq[Iterator[SearchResponse]],
+      partitionIterators: IndexedSeq[StreamObserverAdapter[SearchResponse]],
       k: Int
   ) extends Iterator[Row] {
 
