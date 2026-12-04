@@ -58,6 +58,32 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "return the k nearest neighbors across partitions" in {
+
+      val similarity = bruteforce
+        .copy(ParamMap.empty)
+        .setPartitionCol("partition")
+        .setDistanceFunction("euclidean")
+        .setK(3)
+
+      val indexItems = (0 until 6)
+        .map { i =>
+          PrePartitionedInputRow(partition = i % 2, id = i, vector = Vectors.dense(i.toDouble, 0.0))
+        }
+        .toDF()
+
+      withDisposableResource(similarity.fit(indexItems)) { model =>
+        val queries = Seq(InputRow(id = 100, vector = Vectors.dense(0.0, 0.0))).toDF()
+
+        val result = model
+          .transform(queries)
+          .as[OutputRow[Int, DenseVector, Double]]
+          .head()
+
+        result.neighbors.map(_.neighbor) should be(Seq(0, 1, 2))
+      }
+    }
+
     "index and query dense vectors" in {
 
       val items = Seq(

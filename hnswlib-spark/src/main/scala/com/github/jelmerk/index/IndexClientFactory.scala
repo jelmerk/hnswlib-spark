@@ -206,7 +206,8 @@ class IndexClient[TId, TVector, TDistance](
   }
 
   private def topK(allResults: Seq[(TId, TDistance)], k: Int): Seq[(TId, TDistance)] = {
-    val pq = mutable.PriorityQueue[(TId, TDistance)]()(distanceOrdering.on[(TId, TDistance)](_._2).reverse)
+    val byDistance = distanceOrdering.on[(TId, TDistance)](_._2)
+    val pq         = mutable.PriorityQueue[(TId, TDistance)]()(byDistance)
     allResults.foreach { case (id, distance) =>
       if (pq.size < k) pq.enqueue((id, distance))
       else
@@ -217,7 +218,7 @@ class IndexClient[TId, TVector, TDistance](
           }
         }
     }
-    pq.dequeueAll
+    pq.toList.sorted(byDistance)
   }
 }
 
