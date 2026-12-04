@@ -16,7 +16,7 @@ lazy val pyPackage        = taskKey[Unit]("Package python code")
 lazy val pyPublish        = taskKey[Unit]("Publish python code")
 
 ThisBuild / organization := "com.github.jelmerk"
-ThisBuild / scalaVersion := "2.13.16"
+ThisBuild / scalaVersion := crossScalaVersions.value.head
 
 ThisBuild / fork := true
 
