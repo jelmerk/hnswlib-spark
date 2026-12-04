@@ -28,8 +28,12 @@ class QueryIteratorSpec extends AnyWordSpec {
 
   private class CountingClientFactory(client: CountingClient)
       extends IndexClientFactory[Int, Array[Float], Float](null, null, null) {
-    override def create(servers: Map[PartitionAndReplica, InetSocketAddress]): IndexClient[Int, Array[Float], Float] =
+    var created = 0
+
+    override def create(servers: Map[PartitionAndReplica, InetSocketAddress]): IndexClient[Int, Array[Float], Float] = {
+      created += 1
       client
+    }
   }
 
   "QueryIterator" should {
@@ -45,6 +49,15 @@ class QueryIteratorSpec extends AnyWordSpec {
 
       iterator.map(_.getInt(0)).toList should be((1 until 2500).toList)
       client.searches should be(3)
+    }
+
+    "not create a client when there are no records" in {
+      val factory = new CountingClientFactory(new CountingClient)
+
+      val iterator = new QueryIterator(Map.empty, factory, Iterator.empty, 1000, 5, "vector", None)
+
+      iterator.hasNext should be(false)
+      factory.created should be(0)
     }
   }
 }

@@ -19,8 +19,8 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
     partitionsCol: Option[String]
 ) extends Iterator[Row] {
 
-  private var failed = false
-  private val client = indexClientFactory.create(indices)
+  private var failed      = false
+  private lazy val client = indexClientFactory.create(indices)
 
   private val delegate =
     records
