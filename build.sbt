@@ -179,8 +179,9 @@ lazy val uberJar = (project in file("hnswlib-spark"))
           Seq(s"$venv/bin/pytest", "--junitxml=target/test-reports/TEST-python.xml", "src/test/python"),
           cwd = baseDirectory.value,
           extraEnv = "ARTIFACT_PATH" -> artifactPath,
-          "PYTHONPATH"    -> s"${baseDirectory.value}/src/main/python",
-          "SPARK_TESTING" -> "1"
+          "PYTHONPATH"     -> s"${baseDirectory.value}/src/main/python",
+          "PYSPARK_PYTHON" -> s"$venv/bin/python",
+          "SPARK_TESTING"  -> "1"
         ).!
         require(ret == 0, "Python tests failed")
       } else {
