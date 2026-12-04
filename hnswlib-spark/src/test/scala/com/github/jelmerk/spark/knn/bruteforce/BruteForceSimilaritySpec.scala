@@ -109,6 +109,17 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         .mkString should include("Partition 2 is out of range, it must be between 0 and 1.")
     }
 
+    "reject queries with a different vector type than the index" in {
+      val items = Seq(InputRow(1000000, Array(0.0110f, 0.2341f))).toDF()
+
+      withDisposableResource(bruteforce.fit(items)) { model =>
+        val queries = Seq(InputRow(1000000, Array(0.0110, 0.2341))).toDF()
+
+        the[IllegalArgumentException] thrownBy model.transform(queries) should have message
+        "Column vector is of type double_array but the index holds vectors of type float_array."
+      }
+    }
+
     "index and query dense vectors" in {
 
       val items = Seq(

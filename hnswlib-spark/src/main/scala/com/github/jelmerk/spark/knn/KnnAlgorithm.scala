@@ -663,6 +663,20 @@ private[knn] trait KnnModelOps[
   }
 
   override def transformSchema(schema: StructType): StructType = {
+    val expectedVectorType = typeDescription[TVector]
+    val actualVectorType   = schema(getFeaturesCol).dataType match {
+      case ArrayType(FloatType, _)  => "float_array"
+      case ArrayType(DoubleType, _) => "double_array"
+      case VectorType               => "vector"
+      case other                    => other.simpleString
+    }
+
+    if (actualVectorType != expectedVectorType) {
+      throw new IllegalArgumentException(
+        s"Column $getFeaturesCol is of type $actualVectorType but the index holds vectors of type $expectedVectorType."
+      )
+    }
+
     val idDataType = ScalaReflection.encoderFor[TId].dataType
     validateAndTransformSchema(schema, idDataType)
   }
