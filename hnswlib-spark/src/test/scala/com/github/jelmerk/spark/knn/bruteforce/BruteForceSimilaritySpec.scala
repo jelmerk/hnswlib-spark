@@ -92,6 +92,23 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "reject partitions that are out of range" in {
+      val similarity = bruteforce
+        .copy(ParamMap.empty)
+        .setPartitionCol("partition")
+
+      val indexItems =
+        Seq(PrePartitionedInputRow(partition = 2, id = 1000000, vector = Vectors.dense(0.0110, 0.2341))).toDF()
+
+      val exception = the[Exception] thrownBy similarity.fit(indexItems)
+
+      Iterator
+        .iterate[Throwable](exception)(_.getCause)
+        .takeWhile(_ != null)
+        .map(_.getMessage)
+        .mkString should include("Partition 2 is out of range, it must be between 0 and 1.")
+    }
+
     "index and query dense vectors" in {
 
       val items = Seq(

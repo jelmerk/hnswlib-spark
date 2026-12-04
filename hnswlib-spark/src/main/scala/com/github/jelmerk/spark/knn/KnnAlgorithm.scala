@@ -906,8 +906,12 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
   */
 private[knn] class PartitionIdPartitioner(override val numPartitions: Int) extends Partitioner {
   override def getPartition(key: Any): Int = key match {
-    case k: Int => k
-    case _      => throw new IllegalArgumentException("Partition key is not an integer.")
+    case k: Int if k >= 0 && k < numPartitions => k
+    case k: Int                                =>
+      throw new IllegalArgumentException(
+        s"Partition $k is out of range, it must be between 0 and ${numPartitions - 1}."
+      )
+    case _ => throw new IllegalArgumentException("Partition key is not an integer.")
   }
 }
 
