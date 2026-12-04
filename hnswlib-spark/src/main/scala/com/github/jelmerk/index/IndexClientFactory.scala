@@ -1,13 +1,13 @@
 package com.github.jelmerk.index
 
 import java.net.InetSocketAddress
-import java.util.concurrent.{Executors, LinkedBlockingQueue}
+import java.util.concurrent.{Executors, LinkedBlockingQueue, TimeUnit}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.collection.{mutable, Seq}
 import scala.concurrent.{Await, Future}
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.duration.Duration
+import scala.concurrent.duration._
 import scala.util.{Random, Try}
 import scala.util.control.NonFatal
 
@@ -24,7 +24,9 @@ class IndexClient[TId, TVector, TDistance](
     indexAddresses: Map[PartitionAndReplica, InetSocketAddress],
     vectorConverter: (String, Row) => Vector,
     idCodec: Codec[TId, Id],
-    distanceCodec: Codec[TDistance, Distance]
+    distanceCodec: Codec[TDistance, Distance],
+    keepAliveTime: FiniteDuration = 30.seconds,
+    keepAliveTimeout: FiniteDuration = 20.seconds
 )(implicit distanceOrdering: Ordering[TDistance]) {
 
   private val random = new Random()
@@ -36,6 +38,8 @@ class IndexClient[TId, TVector, TDistance](
     val channel = NettyChannelBuilder
       .forAddress(address)
       .usePlaintext
+      .keepAliveTime(keepAliveTime.toMillis, TimeUnit.MILLISECONDS)
+      .keepAliveTimeout(keepAliveTimeout.toMillis, TimeUnit.MILLISECONDS)
       .build()
 
     (channel, (key, IndexServiceGrpc.stub(channel)))

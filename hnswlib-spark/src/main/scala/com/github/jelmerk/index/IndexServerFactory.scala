@@ -97,6 +97,7 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
   // Build the gRPC server
   private val server = NettyServerBuilder
     .forAddress(new InetSocketAddress(host, 0))
+    .permitKeepAliveTime(10, TimeUnit.SECONDS)
     .addService(IndexServiceGrpc.bindService(service, executionContext))
     .build()
 
