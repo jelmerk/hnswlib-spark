@@ -41,8 +41,6 @@ jobs:
         with:
           python-version: |
             3.9
-            3.10
-            3.11
       - name: Import GPG Key
         uses: crazy-max/ghaction-import-gpg@v6
         with:
