@@ -13,7 +13,8 @@ import org.scalatest.wordspec.AnyWordSpec
 class QueryIteratorSpec extends AnyWordSpec {
 
   private class CountingClient extends IndexClient[Int, Array[Float], Float](Map.empty, null, null, null) {
-    var searches = 0
+    var searches  = 0
+    var shutdowns = 0
 
     override def search(
         vectorColumn: String,
@@ -24,6 +25,8 @@ class QueryIteratorSpec extends AnyWordSpec {
       searches += 1
       batch.iterator
     }
+
+    override def shutdown(): Unit = shutdowns += 1
   }
 
   private class CountingClientFactory(client: CountingClient)
@@ -58,6 +61,19 @@ class QueryIteratorSpec extends AnyWordSpec {
 
       iterator.hasNext should be(false)
       factory.created should be(0)
+    }
+
+    "shut down the client when closed before all records are consumed" in {
+      val client  = new CountingClient
+      val records = Iterator.range(0, 2500).map(i => Row(i))
+
+      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+
+      iterator.next()
+      client.shutdowns should be(0)
+
+      iterator.close()
+      client.shutdowns should be(1)
     }
   }
 }

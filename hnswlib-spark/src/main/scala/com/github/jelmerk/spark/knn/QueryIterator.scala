@@ -5,7 +5,7 @@ import java.net.InetSocketAddress
 import scala.util.Try
 import scala.util.control.NonFatal
 
-import com.github.jelmerk.index.IndexClientFactory
+import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
 import com.github.jelmerk.registration.PartitionAndReplica
 import org.apache.spark.sql.Row
 
@@ -19,8 +19,14 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
     partitionsCol: Option[String]
 ) extends Iterator[Row] {
 
-  private var failed      = false
-  private lazy val client = indexClientFactory.create(indices)
+  private var failed                                                     = false
+  private var clientOption: Option[IndexClient[TId, TVector, TDistance]] = None
+
+  private def client: IndexClient[TId, TVector, TDistance] = clientOption.getOrElse {
+    val created = indexClientFactory.create(indices)
+    clientOption = Some(created)
+    created
+  }
 
   private val delegate =
     records
@@ -37,14 +43,16 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
       val result = delegate.next()
 
       if (!hasNext) {
-        client.shutdown()
+        close()
       }
       result
     } catch {
       case NonFatal(t) =>
-        Try(client.shutdown())
+        close()
         failed = true
         throw t
     }
   }
+
+  def close(): Unit = clientOption.foreach(c => Try(c.shutdown()))
 }

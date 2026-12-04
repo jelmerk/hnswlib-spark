@@ -632,7 +632,7 @@ private[knn] trait KnnModelOps[
       .toDF()
       .rdd
       .mapPartitions { it =>
-        new QueryIterator(
+        val queryIterator = new QueryIterator(
           localIndexAddr,
           localClientFactory,
           it,
@@ -641,6 +641,8 @@ private[knn] trait KnnModelOps[
           featuresCol,
           partitionsColOpt
         )
+        TaskContext.get().addTaskCompletionListener[Unit](_ => queryIterator.close())
+        queryIterator
       }
     spark.createDataFrame(rowRdd, outputSchema)
   }
