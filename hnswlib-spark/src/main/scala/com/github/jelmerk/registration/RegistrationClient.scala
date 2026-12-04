@@ -1,6 +1,7 @@
 package com.github.jelmerk.registration
 
 import java.net.{InetSocketAddress, SocketAddress}
+import java.util.concurrent.TimeUnit
 
 import scala.concurrent.Await
 import scala.concurrent.duration.Duration
@@ -21,7 +22,7 @@ object RegistrationClient {
       .build()
 
     try {
-      val client = RegistrationServiceGrpc.stub(channel)
+      val client = RegistrationServiceGrpc.stub(channel).withDeadlineAfter(1, TimeUnit.MINUTES)
 
       val request = RegisterRequest(
         partitionNum = partitionNo,

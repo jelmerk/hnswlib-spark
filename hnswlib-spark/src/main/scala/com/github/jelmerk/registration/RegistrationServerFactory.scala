@@ -1,7 +1,7 @@
 package com.github.jelmerk.registration
 
 import java.net.InetSocketAddress
-import java.util.concurrent.{ConcurrentHashMap, CountDownLatch, Executors}
+import java.util.concurrent.{ConcurrentHashMap, CountDownLatch, Executors, TimeUnit}
 
 import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
@@ -60,6 +60,7 @@ class RegistrationServer(host: String, numPartitions: Int, numReplicas: Int) {
 
   def shutdown(): Unit = {
     Try(server.shutdown())
+    Try(server.awaitTermination(30, TimeUnit.SECONDS))
     Try(executor.shutdown())
   }
 
