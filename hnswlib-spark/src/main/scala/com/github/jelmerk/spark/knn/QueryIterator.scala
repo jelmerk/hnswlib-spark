@@ -23,12 +23,9 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
   private val client = indexClientFactory.create(indices)
 
   private val delegate =
-    if (records.isEmpty) Iterator[Row]()
-    else
-      records
-        .grouped(batchSize)
-        .map(batch => client.search(vectorCol, partitionsCol, batch, k))
-        .reduce((a, b) => a ++ b)
+    records
+      .grouped(batchSize)
+      .flatMap(batch => client.search(vectorCol, partitionsCol, batch, k))
 
   override def hasNext: Boolean = delegate.hasNext
 

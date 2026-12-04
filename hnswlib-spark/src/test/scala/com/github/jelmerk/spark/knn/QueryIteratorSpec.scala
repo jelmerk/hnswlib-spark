@@ -1,0 +1,50 @@
+package com.github.jelmerk.spark.knn
+
+import java.net.InetSocketAddress
+
+import scala.collection.Seq
+
+import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
+import com.github.jelmerk.registration.PartitionAndReplica
+import org.apache.spark.sql.Row
+import org.scalatest.matchers.should.Matchers._
+import org.scalatest.wordspec.AnyWordSpec
+
+class QueryIteratorSpec extends AnyWordSpec {
+
+  private class CountingClient extends IndexClient[Int, Array[Float], Float](Map.empty, null, null, null) {
+    var searches = 0
+
+    override def search(
+        vectorColumn: String,
+        queryPartitionsColumn: Option[String],
+        batch: Seq[Row],
+        k: Int
+    ): Iterator[Row] = {
+      searches += 1
+      batch.iterator
+    }
+  }
+
+  private class CountingClientFactory(client: CountingClient)
+      extends IndexClientFactory[Int, Array[Float], Float](null, null, null) {
+    override def create(servers: Map[PartitionAndReplica, InetSocketAddress]): IndexClient[Int, Array[Float], Float] =
+      client
+  }
+
+  "QueryIterator" should {
+
+    "only search a batch when it is consumed" in {
+      val client  = new CountingClient
+      val records = Iterator.range(0, 2500).map(i => Row(i))
+
+      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+
+      iterator.next()
+      client.searches should be(1)
+
+      iterator.map(_.getInt(0)).toList should be((1 until 2500).toList)
+      client.searches should be(3)
+    }
+  }
+}
