@@ -862,7 +862,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       }
 
     createModel[TId, TVector, TItem, TDistance](
-      jobGroup,
+      uid,
       getNumPartitions,
       getNumReplicas,
       getNumThreads,

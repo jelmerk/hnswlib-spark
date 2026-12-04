@@ -84,6 +84,14 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "give the model the uid of the estimator" in {
+      val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
+
+      withDisposableResource(bruteforce.fit(items)) { model =>
+        model.uid should be(bruteforce.uid)
+      }
+    }
+
     "index and query dense vectors" in {
 
       val items = Seq(
