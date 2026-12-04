@@ -26,6 +26,15 @@ libraryDependencies += "com.github.jelmerk" %% "hnswlib-spark_3_5" % "{{ site.ve
 
 // for spark 4.0.x
 libraryDependencies += "com.github.jelmerk" %% "hnswlib-spark_4_0" % "{{ site.version_jvm }}"
+
+// for spark 4.1.x
+libraryDependencies += "com.github.jelmerk" %% "hnswlib-spark_4_1" % "{{ site.version_jvm }}"
+
+// for spark 4.2.x
+libraryDependencies += "com.github.jelmerk" %% "hnswlib-spark_4_2" % "{{ site.version_jvm }}"
+
+// for spark 4.3.x
+libraryDependencies += "com.github.jelmerk" %% "hnswlib-spark_4_3" % "{{ site.version_jvm }}"
 ```
 {% endtab %}
 
@@ -52,12 +61,33 @@ libraryDependencies += "com.github.jelmerk" %% "hnswlib-spark_4_0" % "{{ site.ve
         <version>{{ site.version_jvm }}</version>
     </dependency>
 
-      <!-- for spark 3.5.x -->
-      <dependency>
-         <groupId>com.github.jelmerk</groupId>
-         <artifactId>hnswlib-spark_4_0_${scala.binary.version}</artifactId>
-         <version>{{ site.version_jvm }}</version>
-      </dependency>
+    <!-- for spark 4.0.x -->
+    <dependency>
+        <groupId>com.github.jelmerk</groupId>
+        <artifactId>hnswlib-spark_4_0_${scala.binary.version}</artifactId>
+        <version>{{ site.version_jvm }}</version>
+    </dependency>
+
+    <!-- for spark 4.1.x -->
+    <dependency>
+        <groupId>com.github.jelmerk</groupId>
+        <artifactId>hnswlib-spark_4_1_${scala.binary.version}</artifactId>
+        <version>{{ site.version_jvm }}</version>
+    </dependency>
+
+    <!-- for spark 4.2.x -->
+    <dependency>
+        <groupId>com.github.jelmerk</groupId>
+        <artifactId>hnswlib-spark_4_2_${scala.binary.version}</artifactId>
+        <version>{{ site.version_jvm }}</version>
+    </dependency>
+
+    <!-- for spark 4.3.x -->
+    <dependency>
+        <groupId>com.github.jelmerk</groupId>
+        <artifactId>hnswlib-spark_4_3_${scala.binary.version}</artifactId>
+        <version>{{ site.version_jvm }}</version>
+    </dependency>
 </dependencies>
 ```
 {% endtab %}
@@ -71,8 +101,14 @@ dependencies {
     implementation("com.github.jelmerk:hnswlib-spark_3_4_$scalaBinaryVersion:{{ site.version_jvm }}")
     // for spark 3.5.x
     implementation("com.github.jelmerk:hnswlib-spark_3_5_$scalaBinaryVersion:{{ site.version_jvm }}")
-    // for spark 4.x.x
+    // for spark 4.0.x
     implementation("com.github.jelmerk:hnswlib-spark_4_0_$scalaBinaryVersion:{{ site.version_jvm }}")
+    // for spark 4.1.x
+    implementation("com.github.jelmerk:hnswlib-spark_4_1_$scalaBinaryVersion:{{ site.version_jvm }}")
+    // for spark 4.2.x
+    implementation("com.github.jelmerk:hnswlib-spark_4_2_$scalaBinaryVersion:{{ site.version_jvm }}")
+    // for spark 4.3.x
+    implementation("com.github.jelmerk:hnswlib-spark_4_3_$scalaBinaryVersion:{{ site.version_jvm }}")
     
 }
 ```
@@ -128,6 +164,15 @@ spark-shell --packages 'com.github.jelmerk:hnswlib-spark_3_5_2.12:{{ site.versio
 
 # for spark 4.0.x`
 spark-shell --packages 'com.github.jelmerk:hnswlib-spark_4_0_2.13:{{ site.version_jvm }}'
+
+# for spark 4.1.x
+spark-shell --packages 'com.github.jelmerk:hnswlib-spark_4_1_2.13:{{ site.version_jvm }}'
+
+# for spark 4.2.x
+spark-shell --packages 'com.github.jelmerk:hnswlib-spark_4_2_2.13:{{ site.version_jvm }}'
+
+# for spark 4.3.x
+spark-shell --packages 'com.github.jelmerk:hnswlib-spark_4_3_2.13:{{ site.version_jvm }}'
 ```
 
 ## Pyspark shell
@@ -141,4 +186,13 @@ pyspark --packages 'com.github.jelmerk:hnswlib-spark_3_5_2.12:{{ site.version_jv
 
 # for spark 4.0.x  
 pyspark --packages 'com.github.jelmerk:hnswlib-spark_4_0_2.13:{{ site.version_jvm }}'
+
+# for spark 4.1.x
+pyspark --packages 'com.github.jelmerk:hnswlib-spark_4_1_2.13:{{ site.version_jvm }}'
+
+# for spark 4.2.x
+pyspark --packages 'com.github.jelmerk:hnswlib-spark_4_2_2.13:{{ site.version_jvm }}'
+
+# for spark 4.3.x
+pyspark --packages 'com.github.jelmerk:hnswlib-spark_4_3_2.13:{{ site.version_jvm }}'
 ```
