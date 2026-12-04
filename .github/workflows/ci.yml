@@ -43,8 +43,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: sbt
       - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v6
+        with:
+          extraKey: spark-${{ matrix.spark }}
       - uses: actions/setup-python@v5
         with:
           python-version: |
