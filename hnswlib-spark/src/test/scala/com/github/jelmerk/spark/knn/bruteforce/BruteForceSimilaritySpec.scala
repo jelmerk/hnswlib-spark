@@ -120,6 +120,36 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "query partitions that are listed more than once" in {
+
+      val similarity = bruteforce
+        .copy(ParamMap.empty)
+        .setPartitionCol("partition")
+        .setQueryPartitionsCol("partitions")
+
+      val indexItems = Seq(
+        PrePartitionedInputRow(partition = 0, id = 1000000, vector = Vectors.dense(0.0110, 0.2341)),
+        PrePartitionedInputRow(partition = 0, id = 2000000, vector = Vectors.dense(0.2300, 0.3891)),
+        PrePartitionedInputRow(partition = 1, id = 3000000, vector = Vectors.dense(0.4300, 0.9891))
+      ).toDF()
+
+      withDisposableResource(similarity.fit(indexItems)) { model =>
+        val queries = Seq(
+          QueryRow(partitions = Seq(0, 0), id = 1000000, vector = Vectors.dense(0.0110, 0.2341)),
+          QueryRow(partitions = Seq(0), id = 2000000, vector = Vectors.dense(0.2300, 0.3891))
+        ).toDF().coalesce(1)
+
+        val results = model
+          .transform(queries)
+          .as[OutputRow[Int, DenseVector, Double]]
+          .collect()
+          .map(row => row.id -> row.neighbors.map(_.neighbor))
+          .toMap
+
+        results should be(Map(1000000 -> Seq(1000000, 2000000), 2000000 -> Seq(2000000, 1000000)))
+      }
+    }
+
     "index and query dense vectors" in {
 
       val items = Seq(

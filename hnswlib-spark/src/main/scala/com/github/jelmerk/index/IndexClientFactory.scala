@@ -184,7 +184,7 @@ class IndexClient[TId, TVector, TDistance](
       val (partitions, row) = iterator.next()
 
       val responses = partitions match {
-        case Some(parts) => parts.map(partitionIterators.apply).map(_.next())
+        case Some(parts) => parts.distinct.map(partitionIterators.apply).map(_.next())
         case _           => partitionIterators.map(_.next())
       }
 
