@@ -16,7 +16,7 @@ lazy val pyPackage        = taskKey[Unit]("Package python code")
 lazy val pyPublish        = taskKey[Unit]("Publish python code")
 
 ThisBuild / organization := "com.github.jelmerk"
-ThisBuild / scalaVersion := "2.13.16"
+ThisBuild / scalaVersion := crossScalaVersions.value.head
 
 ThisBuild / fork := true
 
@@ -57,10 +57,18 @@ ThisBuild / versionScheme := Some("early-semver")
 
 ThisBuild / sparkVersion := sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.5")
 
-ThisBuild / pythonVersion := "python3.9"
+ThisBuild / pythonVersion := {
+  if (sparkVersion.value >= "4.3.0") "python3.11"
+  else if (sparkVersion.value >= "4.1.0") "python3.10"
+  else "python3.9"
+}
 
 ThisBuild / crossScalaVersions := {
-  if (sparkVersion.value >= "4.0.0") {
+  if (sparkVersion.value >= "4.2.0") {
+    Seq("2.13.18")
+  } else if (sparkVersion.value >= "4.1.0") {
+    Seq("2.13.17")
+  } else if (sparkVersion.value >= "4.0.0") {
     Seq("2.13.16")
   } else {
     Seq("2.12.20", "2.13.16")
@@ -70,6 +78,8 @@ ThisBuild / crossScalaVersions := {
 ThisBuild / resolvers += "Local Maven Repository" at "file://" + Path.userHome.absolutePath + "/.m2/repository"
 
 ThisBuild / scapegoatIgnoredFiles := Seq(".*/src_managed/.*")
+
+ThisBuild / scapegoatVersion := (if (scalaVersion.value >= "2.13.17") "3.4.1" else "3.1.9")
 
 lazy val publishSettings = Seq(
   pomIncludeRepository := { _ => false },
@@ -179,8 +189,9 @@ lazy val uberJar = (project in file("hnswlib-spark"))
           Seq(s"$venv/bin/pytest", "--junitxml=target/test-reports/TEST-python.xml", "src/test/python"),
           cwd = baseDirectory.value,
           extraEnv = "ARTIFACT_PATH" -> artifactPath,
-          "PYTHONPATH"    -> s"${baseDirectory.value}/src/main/python",
-          "SPARK_TESTING" -> "1"
+          "PYTHONPATH"     -> s"${baseDirectory.value}/src/main/python",
+          "PYSPARK_PYTHON" -> s"$venv/bin/python",
+          "SPARK_TESTING"  -> "1"
         ).!
         require(ret == 0, "Python tests failed")
       } else {
