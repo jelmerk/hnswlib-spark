@@ -932,7 +932,7 @@ private[knn] trait ModelLogging extends Logging {
   protected def logInfo(partition: Int, message: String): Unit = logInfo(f"partition $partition%04d: $message")
 
   protected def logInfo(partition: Int, replica: Int, message: String): Unit = logInfo(
-    f"partition $replica%04d replica $partition%04d: $message"
+    f"partition $partition%04d replica $replica%04d: $message"
   )
 }
 
