@@ -4,12 +4,11 @@ import java.io.InputStream
 import java.net.{InetAddress, InetSocketAddress}
 import java.nio.charset.StandardCharsets
 
-import scala.concurrent.{Await, ExecutionContext, Future}
+import scala.concurrent.{Await, Future}
 import scala.concurrent.duration.Duration
 import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
-import scala.util.Failure
 
 import com.github.jelmerk.hnswlib.scala._
 import com.github.jelmerk.index.IndexClientFactory
@@ -19,7 +18,7 @@ import com.github.jelmerk.registration.RegistrationClient
 import com.github.jelmerk.spark.Disposable
 import com.github.jelmerk.spark.util.SerializableConfiguration
 import org.apache.hadoop.fs.Path
-import org.apache.spark.{Partitioner, SparkEnv, TaskContext}
+import org.apache.spark.{Partitioner, SparkContext, SparkEnv, TaskContext}
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.{Estimator, Model}
 import org.apache.spark.ml.linalg.SQLDataTypes.VectorType
@@ -1056,33 +1055,31 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
         }
         .withResources(indexRdd.getResourceProfile())
 
-      implicit val ec: ExecutionContext = scala.concurrent.ExecutionContext.global
-
-      val indexFuture = Future {
-        sparkContext.setJobGroup(jobGroup, "job group that holds the indices")
-        try {
-          serverRdd.count(): Unit
-        } finally {
-          sparkContext.clearJobGroup()
-        }
+      val job = withJobGroup(sparkContext, jobGroup, "job group that holds the indices") {
+        serverRdd.countAsync()
       }
 
-      val registrationFuture = Future {
-        server.awaitRegistrations()
-      }
+      import scala.concurrent.ExecutionContext.Implicits.global
 
-      // await all indices registering themselves or an error.
-      Await.ready(Future.firstCompletedOf(Seq(indexFuture, registrationFuture)), Duration.Inf)
+      val jobEnded =
+        job.flatMap(_ =>
+          Future.failed(new IllegalStateException("Index servers stopped before all of them registered."))
+        )
 
-      val maybeException = indexFuture.value.collect { case Failure(e) => e }
-
-      maybeException.foreach { throw _ }
-
-      Await.result(registrationFuture, Duration.Inf)
+      Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf)
 
     } finally {
       server.shutdown()
     }
 
+  }
+
+  private def withJobGroup[T](sparkContext: SparkContext, groupId: String, description: String)(body: => T): T = {
+    val keys     = Seq("spark.jobGroup.id", "spark.job.description", "spark.job.interruptOnCancel")
+    val previous = keys.map(key => key -> sparkContext.getLocalProperty(key))
+
+    sparkContext.setJobGroup(groupId, description)
+    try body
+    finally previous.foreach { case (key, value) => sparkContext.setLocalProperty(key, value) }
   }
 }

@@ -1,26 +1,30 @@
 package com.github.jelmerk.registration
 
 import java.net.InetSocketAddress
-import java.util.concurrent.{ConcurrentHashMap, CountDownLatch, Executors, TimeUnit}
+import java.util.concurrent.{ConcurrentHashMap, Executors, TimeUnit}
 
-import scala.concurrent.{ExecutionContext, Future}
+import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 import com.github.jelmerk.registration.RegistrationServiceGrpc.RegistrationService
 import io.grpc.netty.NettyServerBuilder
 
-class DefaultRegistrationService(val registrationLatch: CountDownLatch) extends RegistrationService {
+class DefaultRegistrationService(expectedRegistrations: Int) extends RegistrationService {
 
-  val registrations = new ConcurrentHashMap[PartitionAndReplica, InetSocketAddress]()
+  private val registrations = new ConcurrentHashMap[PartitionAndReplica, InetSocketAddress]()
+
+  private val completed = Promise[Map[PartitionAndReplica, InetSocketAddress]]()
+
+  private[registration] def allRegistrations: Future[Map[PartitionAndReplica, InetSocketAddress]] = completed.future
 
   override def register(request: RegisterRequest): Future[RegisterResponse] = {
 
     val key           = PartitionAndReplica(request.partitionNum, request.replicaNum)
     val previousValue = Option(registrations.put(key, new InetSocketAddress(request.host, request.port)))
 
-    if (previousValue.isEmpty) {
-      registrationLatch.countDown()
+    if (previousValue.isEmpty && registrations.size == expectedRegistrations) {
+      completed.trySuccess(registrations.asScala.toMap)
     }
 
     Future.successful(RegisterResponse())
@@ -36,8 +40,7 @@ class RegistrationServer(host: String, numPartitions: Int, numReplicas: Int) {
 
   private val executionContext: ExecutionContext = ExecutionContext.fromExecutor(executor)
 
-  private val registrationLatch = new CountDownLatch(numPartitions + (numReplicas * numPartitions))
-  private val service           = new DefaultRegistrationService(registrationLatch)
+  private val service = new DefaultRegistrationService(numPartitions + (numReplicas * numPartitions))
 
   private val server = NettyServerBuilder
     .forAddress(new InetSocketAddress(host, 0))
@@ -53,10 +56,7 @@ class RegistrationServer(host: String, numPartitions: Int, numReplicas: Int) {
       .getOrElse(throw new IllegalStateException)
   }
 
-  def awaitRegistrations(): Map[PartitionAndReplica, InetSocketAddress] = {
-    service.registrationLatch.await()
-    service.registrations.asScala.toMap
-  }
+  def registrations: Future[Map[PartitionAndReplica, InetSocketAddress]] = service.allRegistrations
 
   def shutdown(): Unit = {
     Try(server.shutdown())
