@@ -54,6 +54,21 @@ class SparseVectorDistanceFunctionsSpec extends AnyFunSuite {
 
   }
 
+  test("correlation distance matches dense for vectors with different means") {
+    val pairs = Seq(
+      Vectors.dense(1, 0, 0, 2)     -> Vectors.dense(0, 5, 6, 0),
+      Vectors.dense(1, 2, 0, 0)     -> Vectors.dense(0, 0, 3, 9),
+      Vectors.dense(10, 0, 0, 0, 1) -> Vectors.dense(0, 1, 0, 0, 0)
+    )
+
+    pairs.foreach { case (a, b) =>
+      assert(
+        DenseVectorDistanceFunctions.correlationDistance(a.toDense, b.toDense) === SparseVectorDistanceFunctions
+          .correlationDistance(a.toSparse, b.toSparse)
+      )
+    }
+  }
+
   def createRandomVector(): Vector = Vectors.dense(
     Iterator
       .continually {

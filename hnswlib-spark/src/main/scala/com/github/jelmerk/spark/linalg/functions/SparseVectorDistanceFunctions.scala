@@ -168,13 +168,14 @@ object SparseVectorDistanceFunctions {
     var j = 0
 
     val absXSquared = abs(pow(x, 2))
+    val absYSquared = abs(pow(y, 2))
 
     while (i < uIndices.length && j < vIndices.length) {
       if (uIndices(i) < vIndices(j)) {
         num += (uValues(i) + x) * y
 
         den1 += abs(pow(uValues(i) + x, 2))
-        den2 += absXSquared
+        den2 += absYSquared
         left -= 1
 
         i += 1
@@ -182,14 +183,14 @@ object SparseVectorDistanceFunctions {
         num += x * (vValues(j) + y)
 
         den1 += absXSquared
-        den2 += abs(pow(vValues(j) + x, 2))
+        den2 += abs(pow(vValues(j) + y, 2))
         left -= 1
         j += 1
       } else {
         num += (uValues(i) + x) * (vValues(j) + y)
 
         den1 += abs(pow(uValues(i) + x, 2))
-        den2 += abs(pow(vValues(j) + x, 2))
+        den2 += abs(pow(vValues(j) + y, 2))
         left -= 1
 
         i += 1
@@ -201,7 +202,7 @@ object SparseVectorDistanceFunctions {
       num += (uValues(i) + x) * y
 
       den1 += abs(pow(uValues(i) + x, 2))
-      den2 += absXSquared
+      den2 += absYSquared
       left -= 1
 
       i += 1
@@ -211,14 +212,15 @@ object SparseVectorDistanceFunctions {
       num += x * (vValues(j) + y)
 
       den1 += absXSquared
-      den2 += abs(pow(vValues(j) + x, 2))
+      den2 += abs(pow(vValues(j) + y, 2))
+      left -= 1
 
       j += 1
     }
 
     num += (x * y) * left
     den1 += absXSquared * left
-    den2 += absXSquared * left
+    den2 += absYSquared * left
 
     1 - (num / (sqrt(den1) * sqrt(den2)))
   }
