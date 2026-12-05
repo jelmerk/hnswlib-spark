@@ -3,6 +3,7 @@ package com.github.jelmerk.spark.knn.bruteforce
 import java.io.InputStream
 import java.net.InetSocketAddress
 
+import scala.concurrent.Future
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
 
@@ -48,7 +49,8 @@ private[bruteforce] trait BruteForceModelCreator extends ModelCreator[BruteForce
       sparkSession: SparkSession,
       indices: Map[PartitionAndReplica, InetSocketAddress],
       clientFactory: IndexClientFactory[TId, TVector, TDistance],
-      jobGroup: String
+      jobGroup: String,
+      servingJob: Future[_]
   ): BruteForceSimilarityModel =
     new BruteForceSimilarityModelImpl[TId, TVector, TItem, TDistance](
       uid,
@@ -58,7 +60,8 @@ private[bruteforce] trait BruteForceModelCreator extends ModelCreator[BruteForce
       sparkSession,
       indices,
       clientFactory,
-      jobGroup
+      jobGroup,
+      servingJob
     )
 }
 
@@ -92,7 +95,8 @@ private[knn] class BruteForceSimilarityModelImpl[
     val sparkSession: SparkSession,
     val indexAddresses: Map[PartitionAndReplica, InetSocketAddress],
     val clientFactory: IndexClientFactory[TId, TVector, TDistance],
-    val jobGroup: String
+    val jobGroup: String,
+    val servingJob: Future[_]
 )(implicit val idTypeTag: TypeTag[TId], val vectorTypeTag: TypeTag[TVector])
     extends BruteForceSimilarityModel
     with KnnModelOps[
@@ -113,7 +117,8 @@ private[knn] class BruteForceSimilarityModelImpl[
       sparkSession,
       indexAddresses,
       clientFactory,
-      jobGroup
+      jobGroup,
+      servingJob
     )
     copyValues(copied, extra).setParent(parent)
   }

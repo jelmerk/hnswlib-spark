@@ -2,6 +2,9 @@ package com.github.jelmerk.spark.knn.hnsw
 
 import java.io.File
 
+import scala.concurrent.Await
+import scala.concurrent.duration._
+
 import com.github.jelmerk.TestHelpers._
 import com.github.jelmerk.index.PartitionSummary
 import com.github.jelmerk.spark.SharedSparkContext
@@ -55,6 +58,19 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
         result.neighbors.size should be(2) // it couldn't see 3000000 because we only query partition 0
 
+      }
+    }
+
+    "fail with a clear error when the index servers have stopped" in {
+      val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
+
+      withDisposableResource(hnsw.fit(items)) { model =>
+        spark.sparkContext.cancelJobGroup(model.jobGroup)
+        Await.ready(model.servingJob, 1.minute)
+
+        val exception = intercept[IllegalStateException](model.transform(items))
+
+        exception.getMessage should startWith("Index servers for this model stopped")
       }
     }
 

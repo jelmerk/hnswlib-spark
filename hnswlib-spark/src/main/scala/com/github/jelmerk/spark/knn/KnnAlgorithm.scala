@@ -9,6 +9,7 @@ import scala.concurrent.duration.Duration
 import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
+import scala.util.{Failure, Success}
 
 import com.github.jelmerk.hnswlib.scala._
 import com.github.jelmerk.index.IndexClientFactory
@@ -173,6 +174,8 @@ private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
     *   builds index clients
     * @param jobGroup
     *   jobGroup that holds the indices
+    * @param servingJob
+    *   the job that serves the indices
     * @tparam TId
     *   type of the index item identifier
     * @tparam TVector
@@ -198,7 +201,8 @@ private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
       sparkSession: SparkSession,
       indices: Map[PartitionAndReplica, InetSocketAddress],
       clientFactory: IndexClientFactory[TId, TVector, TDistance],
-      jobGroup: String
+      jobGroup: String,
+      servingJob: Future[_]
   ): TModel
 }
 
@@ -369,6 +373,7 @@ private[knn] class KnnModelWriter[
   import KnnModelWriter._
 
   override protected def saveImpl(path: String): Unit = {
+    instance.assertServing()
 
     val indicesPath = new Path(path, "indices").toString
 
@@ -506,8 +511,8 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       }
       .withResources(profile)
 
-    val jobGroup = metadata.uid + "_" + System.nanoTime()
-    val servers  = serve(jobGroup, indexRdd, metadata.numReplicas)
+    val jobGroup              = metadata.uid + "_" + System.nanoTime()
+    val (servers, servingJob) = serve(jobGroup, indexRdd, metadata.numReplicas)
 
     val model = createModel(
       metadata.uid,
@@ -517,7 +522,8 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       sparkSession,
       servers,
       clientFactory,
-      jobGroup
+      jobGroup,
+      servingJob
     )
 
     val params = metadata.paramMap
@@ -545,6 +551,8 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
 
   private[knn] def jobGroup: String
 
+  private[knn] def servingJob: Future[_]
+
   @volatile private[knn] var disposed: Boolean = false
 
   /** @group setParam */
@@ -562,6 +570,22 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   def isDisposed: Boolean = disposed
 
   def partitionSummaries(): DataFrame
+
+  private[knn] def assertServing(): Unit = {
+    if (isDisposed) {
+      throw new IllegalStateException("Model is disposed.")
+    }
+
+    servingJob.value.foreach {
+      case Failure(e) =>
+        throw new IllegalStateException(
+          s"Index servers for this model stopped: ${e.getMessage}. Refit or reload the model.",
+          e
+        )
+      case Success(_) =>
+        throw new IllegalStateException("Index servers for this model stopped. Refit or reload the model.")
+    }
+  }
 
   /** Disposes of the spark resources associated with this model. Afterward it can no longer be used */
   override def dispose(): Unit = {
@@ -614,9 +638,7 @@ private[knn] trait KnnModelOps[
   protected def loadIndex(in: InputStream): TIndex
 
   override def transform(dataset: Dataset[_]): DataFrame = {
-    if (isDisposed) {
-      throw new IllegalStateException("Model is disposed.")
-    }
+    assertServing()
 
     val spark              = dataset.sparkSession
     val localIndexAddr     = indexAddresses
@@ -650,6 +672,8 @@ private[knn] trait KnnModelOps[
   override def partitionSummaries(): DataFrame = {
 
     import sparkSession.implicits._
+
+    assertServing()
 
     val client    = clientFactory.create(indexAddresses)
     val summaries =
@@ -864,7 +888,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
     val jobGroup = uid + "_" + System.nanoTime()
 
-    val registrations = serve[TId, TVector, TItem, TDistance](jobGroup, indexRdd, getNumReplicas)
+    val (registrations, servingJob) = serve[TId, TVector, TItem, TDistance](jobGroup, indexRdd, getNumReplicas)
 
     logInfo("All index replicas have successfully registered.")
 
@@ -882,7 +906,8 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       sc,
       registrations,
       indexClientFactory,
-      jobGroup
+      jobGroup,
+      servingJob
     )
   }
 
@@ -976,7 +1001,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
     * @param indexServerFactory
     *   A factory for creating index servers, provided implicitly.
     * @return
-    *   A map of partition and replica identifiers to their corresponding server addresses.
+    *   A map of partition and replica identifiers to their corresponding server addresses, and the job that serves the
+    *   indices.
     */
   protected def serve[
       TId: ClassTag,
@@ -989,7 +1015,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       numReplicas: Int
   )(implicit
       indexServerFactory: IndexServerFactory[TId, TVector, TItem, TDistance]
-  ): Map[PartitionAndReplica, InetSocketAddress] = {
+  ): (Map[PartitionAndReplica, InetSocketAddress], Future[_]) = {
 
     val numPartitions = indexRdd.partitions.length
 
@@ -1066,7 +1092,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           Future.failed(new IllegalStateException("Index servers stopped before all of them registered."))
         )
 
-      Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf)
+      Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf) -> job
 
     } finally {
       server.shutdown()

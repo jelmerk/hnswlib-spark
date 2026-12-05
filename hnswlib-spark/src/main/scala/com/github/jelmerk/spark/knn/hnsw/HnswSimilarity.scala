@@ -3,6 +3,7 @@ package com.github.jelmerk.spark.knn.hnsw
 import java.io.InputStream
 import java.net.InetSocketAddress
 
+import scala.concurrent.Future
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
 
@@ -53,7 +54,8 @@ private[hnsw] trait HnswModelCreator extends ModelCreator[HnswSimilarityModel] {
       sparkSession: SparkSession,
       indices: Map[PartitionAndReplica, InetSocketAddress],
       clientFactory: IndexClientFactory[TId, TVector, TDistance],
-      jobGroup: String
+      jobGroup: String,
+      servingJob: Future[_]
   ): HnswSimilarityModel =
     new HnswSimilarityModelImpl[TId, TVector, TItem, TDistance](
       uid,
@@ -63,7 +65,8 @@ private[hnsw] trait HnswModelCreator extends ModelCreator[HnswSimilarityModel] {
       sparkSession,
       indices,
       clientFactory,
-      jobGroup
+      jobGroup,
+      servingJob
     )
 }
 
@@ -147,7 +150,8 @@ private[knn] class HnswSimilarityModelImpl[
     val sparkSession: SparkSession,
     val indexAddresses: Map[PartitionAndReplica, InetSocketAddress],
     val clientFactory: IndexClientFactory[TId, TVector, TDistance],
-    val jobGroup: String
+    val jobGroup: String,
+    val servingJob: Future[_]
 )(implicit val idTypeTag: TypeTag[TId], val vectorTypeTag: TypeTag[TVector])
     extends HnswSimilarityModel
     with KnnModelOps[HnswSimilarityModel, TId, TVector, TItem, TDistance, HnswIndex[TId, TVector, TItem, TDistance]] {
@@ -161,7 +165,8 @@ private[knn] class HnswSimilarityModelImpl[
       sparkSession,
       indexAddresses,
       clientFactory,
-      jobGroup
+      jobGroup,
+      servingJob
     )
     copyValues(copied, extra).setParent(parent)
   }
