@@ -4,6 +4,7 @@ import java.io.File
 
 import com.github.jelmerk.TestHelpers._
 import com.github.jelmerk.spark.SharedSparkContext
+import org.apache.spark.ml.Pipeline
 import org.apache.spark.ml.linalg._
 import org.apache.spark.sql.Encoder
 import org.apache.spark.sql.catalyst.encoders.ExpressionEncoder
@@ -64,6 +65,15 @@ class VectorConverterSpec extends AnyWordSpec with SharedSparkContext {
       val result    = converter.transform(input).select("out").as[DenseVector].head()
 
       result should be(Vectors.dense(Array(1d, 2d, 3d)))
+    }
+
+    "convert float array to double array in a pipeline" in {
+      val input     = Seq(Tuple1(Array(1f, 2f, 3f))) toDF "in"
+      val converter = new VectorConverter().setInputCol("in").setOutputCol("out").setOutputType("array<double>")
+      val model     = new Pipeline().setStages(Array(converter)).fit(input)
+      val result    = model.transform(input).select("out").as[Array[Double]].head()
+
+      result should be(Array(1d, 2d, 3d))
     }
 
     "save and load converter" in {

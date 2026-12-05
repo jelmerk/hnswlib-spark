@@ -87,12 +87,13 @@ class VectorConverter(override val uid: String)
 
     val inputColHasValidDataType = inputColumnSchema.dataType match {
       case VectorType               => true
+      case ArrayType(FloatType, _)  => true
       case ArrayType(DoubleType, _) => true
       case _                        => false
     }
 
     if (!inputColHasValidDataType) {
-      throw new IllegalArgumentException(s"Input column $getInputCol must be a double array or vector.")
+      throw new IllegalArgumentException(s"Input column $getInputCol must be a float array, double array or vector.")
     }
 
     val outputType: DataType = getOutputType match {
