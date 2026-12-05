@@ -81,19 +81,25 @@ class Normalizer(override val uid: String)
   }
 
   private val normalizeFloatArray: UserDefinedFunction = udf { value: Seq[Float] =>
-    VectorUtils.normalize(value.toArray)
+    val array = value.toArray
+    if (VectorUtils.magnitude(array) == 0) array else VectorUtils.normalize(array)
   }
 
   private val normalizeDoubleArray: UserDefinedFunction = udf { value: Seq[Double] =>
-    VectorUtils.normalize(value.toArray)
+    val array = value.toArray
+    if (VectorUtils.magnitude(array) == 0) array else VectorUtils.normalize(array)
   }
 
   private val normalizeVector: UserDefinedFunction = udf[Vector, Vector] { value =>
-    val normFactor = 1 / magnitude(value)
+    val norm = magnitude(value)
 
-    value match {
-      case v: SparseVector => new SparseVector(v.size, v.indices, v.values.map(_ * normFactor))
-      case v: DenseVector  => new DenseVector(v.values.map(_ * normFactor))
+    if (norm == 0) value
+    else {
+      val normFactor = 1 / norm
+      value match {
+        case v: SparseVector => new SparseVector(v.size, v.indices, v.values.map(_ * normFactor))
+        case v: DenseVector  => new DenseVector(v.values.map(_ * normFactor))
+      }
     }
   }
 

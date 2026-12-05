@@ -15,6 +15,8 @@ import com.github.jelmerk.spark.knn.Codec
 import io.grpc.netty.NettyServerBuilder
 import io.grpc.stub.StreamObserver
 import org.apache.spark.sql.Row
+import org.apache.spark.sql.catalyst.expressions.GenericRowWithSchema
+import org.apache.spark.sql.types.{ArrayType, IntegerType, StructType}
 import org.scalatest.concurrent.{Signaler, ThreadSignaler, TimeLimits}
 import org.scalatest.matchers.should.Matchers._
 import org.scalatest.time.{Seconds, Span}
@@ -102,6 +104,22 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
     }
   }
 
+  private def unconnectedClient(): IndexClient[Int, Array[Float], Float] = {
+    val address = new InetSocketAddress(InetAddress.getLoopbackAddress, 1)
+    val vector  = Vector(Vector.Value.FloatArrayVector(FloatArrayVector(Array(1f))))
+    new IndexClient[Int, Array[Float], Float](
+      Map(PartitionAndReplica(0, 0) -> address, PartitionAndReplica(1, 0) -> address),
+      (_, _) => vector,
+      IdCodec,
+      DistanceCodec
+    )
+  }
+
+  private def queryRow(partitions: Seq[Int]): Row = new GenericRowWithSchema(
+    Array(partitions),
+    new StructType().add("partitions", ArrayType(IntegerType))
+  )
+
   "IndexClient" should {
 
     "fail when the connection to an index server stops responding" in {
@@ -139,6 +157,34 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
       } finally {
         proxy.close()
         server.shutdownNow()
+      }
+    }
+
+    "reject a null query partitions value" in {
+      val client = unconnectedClient()
+
+      try {
+        val exception = intercept[IllegalArgumentException] {
+          client.search("vector", Some("partitions"), Seq(queryRow(null)), 1)
+        }
+        exception.getMessage should be("Query partitions column partitions is null.")
+      } finally {
+        client.shutdown()
+      }
+    }
+
+    "reject a query partition that is out of range" in {
+      val client = unconnectedClient()
+
+      try {
+        val exception = intercept[IllegalArgumentException] {
+          client.search("vector", Some("partitions"), Seq(queryRow(Seq(0, 2))), 1)
+        }
+        exception.getMessage should be(
+          "Query partition 2 in column partitions is out of range, it must be between 0 and 1."
+        )
+      } finally {
+        client.shutdown()
       }
     }
 

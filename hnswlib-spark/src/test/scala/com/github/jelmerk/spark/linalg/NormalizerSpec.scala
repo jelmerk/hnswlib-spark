@@ -49,6 +49,30 @@ class NormalizerSpec extends AnyWordSpec with SharedSparkContext {
       result should be(Array(0.26726124f, 0.5345225f, 0.8017837f))
     }
 
+    "leave a zero sparse vector unchanged" in {
+      val input  = Seq(Tuple1(Vectors.sparse(3, Array.empty[Int], Array.empty[Double]))) toDF "vector"
+      val result = normalizer.transform(input).select("normalized").as[SparseVector].head()
+      result should be(Vectors.sparse(3, Array.empty[Int], Array.empty[Double]))
+    }
+
+    "leave a zero dense vector unchanged" in {
+      val input  = Seq(Tuple1(Vectors.dense(Array(0.0, 0.0, 0.0)))) toDF "vector"
+      val result = normalizer.transform(input).select("normalized").as[DenseVector].head()
+      result should be(Vectors.dense(Array(0.0, 0.0, 0.0)))
+    }
+
+    "leave a zero double array unchanged" in {
+      val input  = Seq(Tuple1(Array(0.0, 0.0, 0.0))) toDF "vector"
+      val result = normalizer.transform(input).select("normalized").as[Array[Double]].head()
+      result should be(Array(0.0, 0.0, 0.0))
+    }
+
+    "leave a zero float array unchanged" in {
+      val input  = Seq(Tuple1(Array(0f, 0f, 0f))) toDF "vector"
+      val result = normalizer.transform(input).select("normalized").as[Array[Float]].head()
+      result should be(Array(0f, 0f, 0f))
+    }
+
     "save and load normalizer" in {
       withTempFolder { dir =>
         val path = new File(dir, "normalizer").toString

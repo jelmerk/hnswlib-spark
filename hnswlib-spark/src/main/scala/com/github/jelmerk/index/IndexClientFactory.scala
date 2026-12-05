@@ -61,10 +61,10 @@ class IndexClient[TId, TVector, TDistance](
       k: Int
   ): Iterator[Row] = {
 
-    val queries = batch.map { row =>
-      val partitions = queryPartitionsColumn.map(row.getAs[Seq[Int]])
-      val vector     = vectorConverter(vectorColumn, row)
-      (partitions, vector)
+    val partitionsPerQuery = batch.map(row => queryPartitionsColumn.map(queryPartitions(_, row)))
+
+    val queries = partitionsPerQuery.zip(batch).map { case (partitions, row) =>
+      partitions -> vectorConverter(vectorColumn, row)
     }
 
     // pick a random replica for every partition
@@ -101,12 +101,24 @@ class IndexClient[TId, TVector, TDistance](
       }
     })
 
-    val expectations = batch.map { row =>
-      val partitions = queryPartitionsColumn.map(row.getAs[Seq[Int]])
-      partitions -> row
-    }.iterator
+    new ResultsIterator(partitionsPerQuery.iterator.zip(batch.iterator), responseIterators, k)
+  }
 
-    new ResultsIterator(expectations, responseIterators, k)
+  private def queryPartitions(column: String, row: Row): Seq[Int] = {
+    val partitions = row.getAs[Seq[Int]](column)
+
+    if (partitions == null) {
+      throw new IllegalArgumentException(s"Query partitions column $column is null.")
+    }
+
+    partitions.find(partition => partition < 0 || partition >= partitionClients.size).foreach { partition =>
+      throw new IllegalArgumentException(
+        s"Query partition $partition in column $column is out of range, " +
+          s"it must be between 0 and ${partitionClients.size - 1}."
+      )
+    }
+
+    partitions
   }
 
   def saveIndex(path: String): Unit = {
