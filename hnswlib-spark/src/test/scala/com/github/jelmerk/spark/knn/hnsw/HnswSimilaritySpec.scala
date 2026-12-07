@@ -429,6 +429,19 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "reject a query with a different number of dimensions than the index" in {
+      val items = Seq(InputRow(1, Array(1f, 0f, 0f)), InputRow(2, Array(0f, 1f, 0f))).toDF()
+
+      withDisposableResource(hnsw.fit(items)) { model =>
+        val query = Seq(InputRow(9, Array(1f, 0f))).toDF()
+
+        val exception = intercept[Exception](model.transform(query).collect())
+        exception.getMessage should include(
+          "Query vector has 2 dimensions but the index holds vectors with 3 dimensions."
+        )
+      }
+    }
+
     "fetch partition summaries" in {
       val items = Seq(
         InputRow(1000000L, Vectors.dense(0.0110, 0.2341)),

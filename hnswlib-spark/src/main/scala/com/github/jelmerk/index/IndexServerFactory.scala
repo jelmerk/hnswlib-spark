@@ -10,6 +10,7 @@ import scala.util.Try
 import com.github.jelmerk.hnswlib.scala.{Index, Item}
 import com.github.jelmerk.index.IndexServiceGrpc.IndexService
 import com.github.jelmerk.spark.knn.Codec
+import io.grpc.Status
 import io.grpc.netty.NettyServerBuilder
 import io.grpc.stub.StreamObserver
 import org.apache.commons.io.output.CountingOutputStream
@@ -26,32 +27,56 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
     executionContext: ExecutionContext
 ) extends IndexService {
 
+  private val indexDimensions = index.headOption.map(_.dimensions)
+
   override def search(responseObserver: StreamObserver[SearchResponse]): StreamObserver[SearchRequest] = {
     new StreamObserver[SearchRequest] {
-      override def onNext(request: SearchRequest): Unit = {
+      private var failed = false
 
-        val vector  = vectorCodec.decode(request.getVector)
-        val nearest = index.findNearest(vector, request.k)
+      override def onNext(request: SearchRequest): Unit = if (!failed) {
+        val queryDimensions = dimensions(request.getVector)
 
-        val results = nearest.map { searchResult =>
-          val id       = idCodec.encode(searchResult.item.id)
-          val distance = distanceCodec.encode(searchResult.distance)
+        indexDimensions.filter(_ != queryDimensions) match {
+          case Some(expected) =>
+            failed = true
+            responseObserver.onError(
+              Status.INVALID_ARGUMENT
+                .withDescription(
+                  s"Query vector has $queryDimensions dimensions but the index holds vectors with $expected dimensions."
+                )
+                .asRuntimeException()
+            )
+          case None =>
+            val vector  = vectorCodec.decode(request.getVector)
+            val nearest = index.findNearest(vector, request.k)
 
-          Result(Some(id), Some(distance))
+            val results = nearest.map { searchResult =>
+              val id       = idCodec.encode(searchResult.item.id)
+              val distance = distanceCodec.encode(searchResult.distance)
+
+              Result(Some(id), Some(distance))
+            }
+
+            responseObserver.onNext(SearchResponse(results))
         }
-
-        val response = SearchResponse(results)
-        responseObserver.onNext(response)
       }
 
-      override def onError(t: Throwable): Unit = {
+      override def onError(t: Throwable): Unit = if (!failed) {
         responseObserver.onError(t)
       }
 
-      override def onCompleted(): Unit = {
+      override def onCompleted(): Unit = if (!failed) {
         responseObserver.onCompleted()
       }
     }
+  }
+
+  private def dimensions(vector: Vector): Int = vector.value match {
+    case Vector.Value.FloatArrayVector(v)  => v.values.length
+    case Vector.Value.DoubleArrayVector(v) => v.values.length
+    case Vector.Value.DenseVector(v)       => v.values.length
+    case Vector.Value.SparseVector(v)      => v.size
+    case Vector.Value.Empty                => 0
   }
 
   override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future {
