@@ -95,7 +95,7 @@ object SparseVectorDistanceFunctions {
       j += 1
     }
 
-    sumn / sump
+    if (sumn == 0) 0d else sumn / sump
   }
 
   /** Calculates the canberra distance.
@@ -122,19 +122,30 @@ object SparseVectorDistanceFunctions {
 
     while (i < uIndices.length && j < vIndices.length) {
       if (uIndices(i) < vIndices(j)) {
-        distance += 1
+        if (uValues(i) != 0) distance += 1
         i += 1
       } else if (uIndices(i) > vIndices(j)) {
-        distance += 1
+        if (vValues(j) != 0) distance += 1
         j += 1
       } else {
-        distance += abs(uValues(i) - vValues(j)) / (abs(uValues(i)) + abs(vValues(j)))
+        val denominator = abs(uValues(i)) + abs(vValues(j))
+        if (denominator != 0) distance += abs(uValues(i) - vValues(j)) / denominator
         i += 1
         j += 1
       }
     }
 
-    distance + (uIndices.length - i) + (vIndices.length - j)
+    while (i < uIndices.length) {
+      if (uValues(i) != 0) distance += 1
+      i += 1
+    }
+
+    while (j < vIndices.length) {
+      if (vValues(j) != 0) distance += 1
+      j += 1
+    }
+
+    distance
   }
 
   /** Calculates the correlation distance.

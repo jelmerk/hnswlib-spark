@@ -15,7 +15,9 @@ object DenseVectorDistanceFunctions {
     * @return
     *   Cosine distance between u and v.
     */
-  def cosineDistance(u: DenseVector, v: DenseVector): Double = doubleCosineDistance(u.values, v.values)
+  def cosineDistance(u: DenseVector, v: DenseVector): Double =
+    if (norm(u.values) * norm(v.values) < 1e-10) 1d
+    else doubleCosineDistance(u.values, v.values)
 
   /** Calculates the inner product.
     *
@@ -39,7 +41,9 @@ object DenseVectorDistanceFunctions {
     * @return
     *   Bray Curtis distance between u and v.
     */
-  def brayCurtisDistance(u: DenseVector, v: DenseVector): Double = doubleBrayCurtisDistance(u.values, v.values)
+  def brayCurtisDistance(u: DenseVector, v: DenseVector): Double =
+    if (isZero(u.values) && isZero(v.values)) 0d
+    else doubleBrayCurtisDistance(u.values, v.values)
 
   /** Calculates the canberra distance.
     *
@@ -88,5 +92,9 @@ object DenseVectorDistanceFunctions {
     *   Manhattan distance between u and v.
     */
   def manhattanDistance(u: DenseVector, v: DenseVector): Double = doubleManhattanDistance(u.values, v.values)
+
+  private def norm(values: Array[Double]): Double = math.sqrt(values.map(v => v * v).sum)
+
+  private def isZero(values: Array[Double]): Boolean = values.forall(_ == 0d)
 
 }
