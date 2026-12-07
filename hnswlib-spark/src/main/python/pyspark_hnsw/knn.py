@@ -34,7 +34,7 @@ JR = TypeVar("JR", bound="HnswLibMLReader")
 class KnnModel(JavaModel):
     def partitionSummaries(self) -> DataFrame:
         assert self._java_obj is not None
-        return self._java_obj.partitionSummaries()
+        return self._call_java("partitionSummaries")
 
     def dispose(self) -> None:
         assert self._java_obj is not None
