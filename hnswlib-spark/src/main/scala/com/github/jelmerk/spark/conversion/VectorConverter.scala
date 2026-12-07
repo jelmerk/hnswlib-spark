@@ -4,7 +4,7 @@ import org.apache.spark.internal.Logging
 import org.apache.spark.ml.Transformer
 import org.apache.spark.ml.linalg.{Vector, Vectors}
 import org.apache.spark.ml.linalg.SQLDataTypes._
-import org.apache.spark.ml.param.{Param, ParamMap}
+import org.apache.spark.ml.param.{Param, ParamMap, ParamValidators}
 import org.apache.spark.ml.param.shared.{HasInputCol, HasOutputCol}
 import org.apache.spark.ml.util.{DefaultParamsReadable, DefaultParamsWritable, Identifiable}
 import org.apache.spark.sql.{DataFrame, Dataset}
@@ -21,7 +21,12 @@ private[conversion] trait VectorConverterParams extends HasInputCol with HasOutp
     *
     * @group param
     */
-  final val outputType: Param[String] = new Param[String](this, "outputType", "type of vector to produce")
+  final val outputType: Param[String] = new Param[String](
+    this,
+    "outputType",
+    "type of vector to produce",
+    ParamValidators.inArray(Array("array<float>", "array<double>", "vector"))
+  )
 
   /** @group getParam */
   final def getOutputType: String = $(outputType)
@@ -57,14 +62,17 @@ class VectorConverter(override val uid: String)
     dataset.withColumn(
       getOutputCol,
       (dataset.schema(getInputCol).dataType, getOutputType) match {
+        case (ArrayType(FloatType, _), "array<float>")  => col(getInputCol)
         case (ArrayType(FloatType, _), "array<double>") => floatArrayToDoubleArray(col(getInputCol))
         case (ArrayType(FloatType, _), "vector")        => floatArrayToVector(col(getInputCol))
 
-        case (ArrayType(DoubleType, _), "array<float>") => doubleArrayToFloatArray(col(getInputCol))
-        case (ArrayType(DoubleType, _), "vector")       => doubleArrayToVector(col(getInputCol))
+        case (ArrayType(DoubleType, _), "array<float>")  => doubleArrayToFloatArray(col(getInputCol))
+        case (ArrayType(DoubleType, _), "array<double>") => col(getInputCol)
+        case (ArrayType(DoubleType, _), "vector")        => doubleArrayToVector(col(getInputCol))
 
         case (VectorType, "array<float>")  => vectorToFloatArray(col(getInputCol))
         case (VectorType, "array<double>") => vectorToDoubleArray(col(getInputCol))
+        case (VectorType, "vector")        => col(getInputCol)
 
         case _ => throw new IllegalArgumentException("Cannot convert vector")
       }
