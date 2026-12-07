@@ -57,7 +57,7 @@ object DenseVectorDistanceFunctions {
     */
   def canberraDistance(u: DenseVector, v: DenseVector): Double = doubleCanberraDistance(u.values, v.values)
 
-  /** Calculates the correlation distance.
+  /** Calculates the correlation distance. A constant vector has distance 1 to every vector.
     *
     * @param u
     *   Left vector.
@@ -67,7 +67,8 @@ object DenseVectorDistanceFunctions {
     * @return
     *   Correlation distance between u and v.
     */
-  def correlationDistance(u: DenseVector, v: DenseVector): Double = doubleCorrelationDistance(u.values, v.values)
+  def correlationDistance(u: DenseVector, v: DenseVector): Double =
+    DoubleArrayDistanceFunctions.correlationDistance(u.values, v.values)
 
   /** Calculates the euclidean distance.
     *

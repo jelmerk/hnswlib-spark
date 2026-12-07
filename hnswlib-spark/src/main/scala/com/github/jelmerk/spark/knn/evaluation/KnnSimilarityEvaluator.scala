@@ -112,7 +112,9 @@ class KnnSimilarityEvaluator(override val uid: String) extends Evaluator with De
         }
       )
       .toDF("numMatching", "numResults")
-      .select(when(sum($"numResults") === 0, 1.0).otherwise(sum($"numMatching") / sum($"numResults")))
+      .select(
+        when(coalesce(sum($"numResults"), lit(0)) === 0, 1.0).otherwise(sum($"numMatching") / sum($"numResults"))
+      )
       .as[Double]
       .collect()
       .head

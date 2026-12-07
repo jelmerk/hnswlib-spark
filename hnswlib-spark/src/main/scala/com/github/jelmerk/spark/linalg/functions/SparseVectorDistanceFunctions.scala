@@ -148,7 +148,7 @@ object SparseVectorDistanceFunctions {
     distance
   }
 
-  /** Calculates the correlation distance.
+  /** Calculates the correlation distance. A constant vector has distance 1 to every vector.
     *
     * @param u
     *   Left vector.
@@ -233,7 +233,9 @@ object SparseVectorDistanceFunctions {
     den1 += absXSquared * left
     den2 += absYSquared * left
 
-    1 - (num / (sqrt(den1) * sqrt(den2)))
+    val distance = 1 - (num / (sqrt(den1) * sqrt(den2)))
+
+    if (distance.isNaN) 1d else distance
   }
 
   /** Calculates the euclidean distance.

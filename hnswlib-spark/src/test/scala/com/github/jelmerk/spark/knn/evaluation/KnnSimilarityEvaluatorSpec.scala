@@ -36,6 +36,12 @@ class KnnSimilarityEvaluatorSpec extends AnyWordSpec with SharedSparkContext {
       evaluator.evaluate(df) should be(1)
     }
 
+    "evaluate an empty dataset as 1" in {
+      val df = Seq.empty[(Seq[Neighbor[Int, Float]], Seq[Neighbor[Int, Float]])] toDF ("approximate", "exact")
+
+      evaluator.evaluate(df) should be(1)
+    }
+
     "save and load evaluator" in {
       withTempFolder { dir =>
         val path = new File(dir, "evaluator").toString

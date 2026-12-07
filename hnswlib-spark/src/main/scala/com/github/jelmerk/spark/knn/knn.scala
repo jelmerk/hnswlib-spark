@@ -8,17 +8,11 @@ import scala.util.Try
 
 import com.github.jelmerk.hnswlib.jdk17.Jdk17DistanceFunctions
 import com.github.jelmerk.hnswlib.scala.{
-  doubleBrayCurtisDistance,
   doubleCanberraDistance,
-  doubleCorrelationDistance,
-  doubleCosineDistance,
   doubleEuclideanDistance,
   doubleInnerProduct,
   doubleManhattanDistance,
-  floatBrayCurtisDistance,
   floatCanberraDistance,
-  floatCorrelationDistance,
-  floatCosineDistance,
   floatEuclideanDistance,
   floatInnerProduct,
   floatManhattanDistance,
@@ -27,9 +21,6 @@ import com.github.jelmerk.hnswlib.scala.{
   ObjectSerializer
 }
 import com.github.jelmerk.hnswlib.scala.jdk17DistanceFunctions.{
-  vectorFloat128BrayCurtisDistance,
-  vectorFloat128CanberraDistance,
-  vectorFloat128CosineDistance,
   vectorFloat128EuclideanDistance,
   vectorFloat128InnerProduct,
   vectorFloat128ManhattanDistance
@@ -45,7 +36,11 @@ import com.github.jelmerk.index.{
   SparseVector,
   Vector => GrpcVector
 }
-import com.github.jelmerk.spark.linalg.functions.VectorDistanceFunctions
+import com.github.jelmerk.spark.linalg.functions.{
+  DoubleArrayDistanceFunctions,
+  FloatArrayDistanceFunctions,
+  VectorDistanceFunctions
+}
 import org.apache.spark.ml.linalg.{DenseVector => SparkDenseVector, SparseVector => SparkSparseVector, Vector, Vectors}
 import org.apache.spark.sql.Row
 
@@ -523,13 +518,12 @@ package object knn {
 
   implicit private[knn] def floatArrayDistanceFunction(name: String): DistanceFunction[Array[Float], Float] =
     (name, vectorApiAvailable) match {
-      case ("bray-curtis", true)   => vectorFloat128BrayCurtisDistance
-      case ("bray-curtis", _)      => floatBrayCurtisDistance
-      case ("canberra", true)      => vectorFloat128CanberraDistance
+      case ("bray-curtis", true)   => FloatArrayDistanceFunctions.vectorApiBrayCurtisDistance
+      case ("bray-curtis", _)      => FloatArrayDistanceFunctions.brayCurtisDistance
       case ("canberra", _)         => floatCanberraDistance
-      case ("correlation", _)      => floatCorrelationDistance
-      case ("cosine", true)        => vectorFloat128CosineDistance
-      case ("cosine", _)           => floatCosineDistance
+      case ("correlation", _)      => FloatArrayDistanceFunctions.correlationDistance
+      case ("cosine", true)        => FloatArrayDistanceFunctions.vectorApiCosineDistance
+      case ("cosine", _)           => FloatArrayDistanceFunctions.cosineDistance
       case ("euclidean", true)     => vectorFloat128EuclideanDistance
       case ("euclidean", _)        => floatEuclideanDistance
       case ("inner-product", true) => vectorFloat128InnerProduct
@@ -541,10 +535,10 @@ package object knn {
 
   implicit private[knn] def doubleArrayDistanceFunction(name: String): DistanceFunction[Array[Double], Double] =
     name match {
-      case "bray-curtis"   => doubleBrayCurtisDistance
+      case "bray-curtis"   => DoubleArrayDistanceFunctions.brayCurtisDistance
       case "canberra"      => doubleCanberraDistance
-      case "correlation"   => doubleCorrelationDistance
-      case "cosine"        => doubleCosineDistance
+      case "correlation"   => DoubleArrayDistanceFunctions.correlationDistance
+      case "cosine"        => DoubleArrayDistanceFunctions.cosineDistance
       case "euclidean"     => doubleEuclideanDistance
       case "inner-product" => doubleInnerProduct
       case "manhattan"     => doubleManhattanDistance
