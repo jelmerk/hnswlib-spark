@@ -75,5 +75,42 @@ class QueryIteratorSpec extends AnyWordSpec {
       iterator.close()
       client.shutdowns should be(1)
     }
+
+    "stop searching once closed" in {
+      val client  = new CountingClient
+      val records = Iterator.range(0, 2500).map(i => Row(i))
+
+      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+
+      iterator.next()
+      iterator.close()
+
+      iterator.hasNext should be(false)
+      an[IllegalStateException] should be thrownBy iterator.next()
+      client.searches should be(1)
+    }
+
+    "stop searching after a search fails" in {
+      val client = new CountingClient {
+        override def search(
+            vectorColumn: String,
+            queryPartitionsColumn: Option[String],
+            batch: Seq[Row],
+            k: Int
+        ): Iterator[Row] = {
+          searches += 1
+          throw new IllegalArgumentException("search failed")
+        }
+      }
+      val records = Iterator.range(0, 2500).map(i => Row(i))
+
+      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+
+      an[IllegalArgumentException] should be thrownBy iterator.next()
+
+      iterator.hasNext should be(false)
+      client.searches should be(1)
+      client.shutdowns should be(1)
+    }
   }
 }

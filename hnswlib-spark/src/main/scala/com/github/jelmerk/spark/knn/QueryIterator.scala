@@ -19,7 +19,7 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
     partitionsCol: Option[String]
 ) extends Iterator[Row] {
 
-  private var failed                                                     = false
+  private var closed                                                     = false
   private var clientOption: Option[IndexClient[TId, TVector, TDistance]] = None
 
   private def client: IndexClient[TId, TVector, TDistance] = clientOption.getOrElse {
@@ -33,10 +33,10 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
       .grouped(batchSize)
       .flatMap(batch => client.search(vectorCol, partitionsCol, batch, k))
 
-  override def hasNext: Boolean = delegate.hasNext
+  override def hasNext: Boolean = !closed && delegate.hasNext
 
   override def next(): Row = {
-    if (failed) {
+    if (closed) {
       throw new IllegalStateException("Client shutdown.")
     }
     try {
@@ -49,10 +49,12 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
     } catch {
       case NonFatal(t) =>
         close()
-        failed = true
         throw t
     }
   }
 
-  def close(): Unit = clientOption.foreach(c => Try(c.shutdown()))
+  def close(): Unit = {
+    closed = true
+    clientOption.foreach(c => Try(c.shutdown()))
+  }
 }
