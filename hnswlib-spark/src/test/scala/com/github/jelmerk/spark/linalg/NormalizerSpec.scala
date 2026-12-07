@@ -73,6 +73,12 @@ class NormalizerSpec extends AnyWordSpec with SharedSparkContext {
       result should be(Array(0f, 0f, 0f))
     }
 
+    "reject an input column of an unsupported type" in {
+      val input = Seq(Tuple1("text")) toDF "vector"
+      the[IllegalArgumentException] thrownBy normalizer.transform(input) should have message
+      "Input column vector must be a float array, double array or vector."
+    }
+
     "save and load normalizer" in {
       withTempFolder { dir =>
         val path = new File(dir, "normalizer").toString

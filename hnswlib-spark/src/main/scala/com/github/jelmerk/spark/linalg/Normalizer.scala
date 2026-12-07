@@ -41,6 +41,7 @@ class Normalizer(override val uid: String)
     case VectorType               => dataset.withColumn(getOutputCol, normalizeVector(col(getInputCol)))
     case ArrayType(FloatType, _)  => dataset.withColumn(getOutputCol, normalizeFloatArray(col(getInputCol)))
     case ArrayType(DoubleType, _) => dataset.withColumn(getOutputCol, normalizeDoubleArray(col(getInputCol)))
+    case _                        => throw invalidInputType
   }
 
   override def copy(extra: ParamMap): Transformer = defaultCopy(extra)
@@ -65,12 +66,15 @@ class Normalizer(override val uid: String)
     }
 
     if (!inputColHasValidDataType) {
-      throw new IllegalArgumentException(s"Input column $getInputCol must be a float array, double array or vector.")
+      throw invalidInputType
     }
 
     schema
       .add(getOutputCol, inputColumnSchema.dataType, inputColumnSchema.nullable)
   }
+
+  private def invalidInputType: IllegalArgumentException =
+    new IllegalArgumentException(s"Input column $getInputCol must be a float array, double array or vector.")
 
   private def magnitude(vector: Vector): Double = {
     val values = vector match {
