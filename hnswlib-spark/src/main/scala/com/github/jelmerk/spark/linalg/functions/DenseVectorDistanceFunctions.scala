@@ -95,6 +95,7 @@ object DenseVectorDistanceFunctions {
 
   private def norm(values: Array[Double]): Double = math.sqrt(values.map(v => v * v).sum)
 
+  @SuppressWarnings(Array("ComparingFloatingPointTypes"))
   private def isZero(values: Array[Double]): Boolean = values.forall(_ == 0d)
 
 }
