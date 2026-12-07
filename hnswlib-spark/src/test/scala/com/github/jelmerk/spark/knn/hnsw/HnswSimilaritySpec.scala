@@ -1,6 +1,8 @@
 package com.github.jelmerk.spark.knn.hnsw
 
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths}
 
 import scala.concurrent.Await
 import scala.concurrent.duration._
@@ -258,6 +260,98 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
         withDisposableResource(hnsw.copy(ParamMap.empty).setInitialModelPath(path).fit(reorderedItems)) { model =>
           model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(20)
+        }
+      }
+    }
+
+    "reject a refit with a partition column when the initial model was partitioned by identifier" in {
+      val items = Seq(InputRow(1, Array(1f, 1f)), InputRow(2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val newItems = Seq(PrePartitionedInputRow(0, 3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(path).setPartitionCol("partition")
+
+        the[IllegalArgumentException] thrownBy refit.fit(newItems) should have message
+        "The initial model was partitioned by identifier, so partitionCol must not be set."
+      }
+    }
+
+    "reject a refit without a partition column when the initial model was partitioned by column" in {
+      val items = Seq(PrePartitionedInputRow(0, 1, Array(1f, 1f)), PrePartitionedInputRow(1, 2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val newItems = Seq(InputRow(3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(path)
+
+        the[IllegalArgumentException] thrownBy refit.fit(newItems) should have message
+        "The initial model was partitioned by a partition column, so partitionCol must be set."
+      }
+    }
+
+    "refit a model partitioned by column with a partition column" in {
+      val items = Seq(PrePartitionedInputRow(0, 1, Array(1f, 1f)), PrePartitionedInputRow(1, 2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val reloadedPath = new File(folder, "reloaded").getCanonicalPath
+
+        withDisposableResource(HnswSimilarityModel.load(path)) { model =>
+          model.write.overwrite().save(reloadedPath)
+        }
+
+        an[IllegalArgumentException] should be thrownBy hnsw
+          .copy(ParamMap.empty)
+          .setInitialModelPath(reloadedPath)
+          .fit(Seq(InputRow(3, Array(3f, 1f))).toDF())
+
+        val newItems = Seq(PrePartitionedInputRow(1, 3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(reloadedPath).setPartitionCol("partition")
+
+        withDisposableResource(refit.fit(newItems)) { model =>
+          model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sorted should be(Array(1, 2))
+        }
+      }
+    }
+
+    "refit a model whose metadata does not record how it was partitioned" in {
+      val items = Seq(InputRow(1, Array(1f, 1f)), InputRow(2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val metadataFile = Paths.get(path, "metadata", "part-00000")
+        val metadata     = new String(Files.readAllBytes(metadataFile), StandardCharsets.UTF_8)
+        val legacy       = metadata.replace(",\"partitionedByColumn\":false", "")
+        legacy should not be metadata
+        Files.write(metadataFile, legacy.getBytes(StandardCharsets.UTF_8))
+        Files.deleteIfExists(Paths.get(path, "metadata", ".part-00000.crc"))
+
+        val newItems = Seq(PrePartitionedInputRow(0, 3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(path).setPartitionCol("partition")
+
+        withDisposableResource(refit.fit(newItems)) { model =>
+          model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(3)
         }
       }
     }

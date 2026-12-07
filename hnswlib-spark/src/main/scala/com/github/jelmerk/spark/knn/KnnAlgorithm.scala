@@ -53,7 +53,8 @@ private final case class ModelParameters(
     featuresCol: String,
     predictionCol: String,
     k: Int,
-    queryPartitionsCol: Option[String]
+    queryPartitionsCol: Option[String],
+    partitionedByColumn: Option[Boolean]
 )
 
 private[knn] trait IndexType {
@@ -398,7 +399,8 @@ private[knn] class KnnModelWriter[
         featuresCol = instance.getFeaturesCol,
         predictionCol = instance.getPredictionCol,
         k = instance.getK,
-        queryPartitionsCol = Option(instance.queryPartitionsCol).filter(instance.isSet).map(instance.getOrDefault)
+        queryPartitionsCol = Option(instance.queryPartitionsCol).filter(instance.isSet).map(instance.getOrDefault),
+        partitionedByColumn = instance.get(instance.partitionedByColumn)
       )
     )
 
@@ -528,6 +530,8 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
 
     val params = metadata.paramMap
 
+    params.partitionedByColumn.foreach(model.setPartitionedByColumn)
+
     params.queryPartitionsCol
       .fold(model)(model.setQueryPartitionsCol)
       .setFeaturesCol(params.featuresCol)
@@ -554,6 +558,19 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   private[knn] def servingJob: Future[_]
 
   @volatile private[knn] var disposed: Boolean = false
+
+  /** Param for whether the index items were partitioned by a partition column (true) or by identifier (false). Unset
+    * when a loaded model does not record it.
+    *
+    * @group param
+    */
+  final val partitionedByColumn = new BooleanParam(
+    this,
+    "partitionedByColumn",
+    "whether the index items were partitioned by a partition column (true) or by identifier (false)"
+  )
+
+  private[knn] def setPartitionedByColumn(value: Boolean): this.type = set(partitionedByColumn, value)
 
   /** @group setParam */
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
@@ -787,7 +804,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
         )
     }
 
-    copyValues(model)
+    copyValues(model).setPartitionedByColumn(isDefined(partitionCol))
   }
 
   override def transformSchema(schema: StructType): StructType =
@@ -829,6 +846,19 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       assert(metadata.numPartitions == getNumPartitions, "Number of partitions of initial model does not match")
       assert(metadata.identifierType == typeDescription[TId], "Identifier type of initial model does not match")
       assert(metadata.vectorType == typeDescription[TVector], "Vector type of initial model does not match")
+
+      metadata.paramMap.partitionedByColumn.foreach { initialPartitionedByColumn =>
+        if (initialPartitionedByColumn && !isDefined(partitionCol)) {
+          throw new IllegalArgumentException(
+            "The initial model was partitioned by a partition column, so partitionCol must be set."
+          )
+        }
+        if (!initialPartitionedByColumn && isDefined(partitionCol)) {
+          throw new IllegalArgumentException(
+            "The initial model was partitioned by identifier, so partitionCol must not be set."
+          )
+        }
+      }
     }
 
     val serializableConfiguration = new SerializableConfiguration(sparkContext.hadoopConfiguration)
