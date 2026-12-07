@@ -19,7 +19,7 @@ import com.github.jelmerk.registration.RegistrationClient
 import com.github.jelmerk.spark.Disposable
 import com.github.jelmerk.spark.util.SerializableConfiguration
 import org.apache.hadoop.fs.Path
-import org.apache.spark.{Partitioner, SparkContext, SparkEnv, TaskContext}
+import org.apache.spark.{HashPartitioner, Partitioner, SparkContext, SparkEnv, TaskContext}
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.{Estimator, Model}
 import org.apache.spark.ml.linalg.SQLDataTypes.VectorType
@@ -911,7 +911,9 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
     )
   }
 
-  private def partitionIndexDataset[TItem <: Product: ClassTag: TypeTag](dataset: Dataset[_]): RDD[TItem] = {
+  private def partitionIndexDataset[TItem <: Item[_, _] with Product: ClassTag: TypeTag](
+      dataset: Dataset[_]
+  ): RDD[TItem] = {
     import dataset.sparkSession.implicits._
     // read the id and vector from the input dataset, repartition them over numPartitions amount of partitions.
     // if the data is pre-partitioned by the user repartition the input data by the user defined partition key, use a
@@ -932,7 +934,9 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
         .select(col(getIdentifierCol).as("id"), col(getFeaturesCol).as("vector"))
         .as[TItem]
         .rdd
-        .repartition(getNumPartitions)
+        .keyBy(_.id)
+        .partitionBy(new HashPartitioner(getNumPartitions))
+        .values
   }
 
 }

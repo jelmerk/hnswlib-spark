@@ -245,6 +245,23 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "not duplicate items that are already in the initial model" in {
+      val items          = (1 to 20).map(id => InputRow(id, Array(id.toFloat, 1f))).toDF()
+      val reorderedItems = (20 to 1 by -1).map(id => InputRow(id, Array(id.toFloat, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        withDisposableResource(hnsw.copy(ParamMap.empty).setInitialModelPath(path).fit(reorderedItems)) { model =>
+          model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(20)
+        }
+      }
+    }
+
     "fetch partition summaries" in {
       val items = Seq(
         InputRow(1000000L, Vectors.dense(0.0110, 0.2341)),
