@@ -74,13 +74,25 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
 
       withDisposableResource(hnsw.fit(items)) { model =>
-        spark.sparkContext.cancelJobGroup(model.jobGroup)
-        Await.ready(model.servingJob, 1.minute)
+        spark.sparkContext.cancelJobGroup(model.servingJob.jobGroup)
+        Await.ready(model.servingJob.job, 1.minute)
 
         val exception = intercept[IllegalStateException](model.transform(items))
 
         exception.getMessage should startWith("Index servers for this model stopped")
       }
+    }
+
+    "dispose a model and its copies together" in {
+      val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
+
+      val model = hnsw.fit(items)
+      val copy  = model.copy(ParamMap.empty).setK(1)
+
+      copy.dispose()
+
+      model.isDisposed should be(true)
+      the[IllegalStateException] thrownBy model.transform(items) should have message "Model is disposed."
     }
 
     "index and query dense vectors" in {

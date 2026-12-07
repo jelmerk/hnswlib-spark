@@ -174,8 +174,6 @@ private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
     *   map of index servers
     * @param clientFactory
     *   builds index clients
-    * @param jobGroup
-    *   jobGroup that holds the indices
     * @param servingJob
     *   the job that serves the indices
     * @tparam TId
@@ -203,8 +201,7 @@ private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
       sparkSession: SparkSession,
       indices: Map[PartitionAndReplica, InetSocketAddress],
       clientFactory: IndexClientFactory[TId, TVector, TDistance],
-      jobGroup: String,
-      servingJob: Future[_]
+      servingJob: ServingJob
   ): TModel
 }
 
@@ -526,7 +523,6 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       sparkSession,
       servers,
       clientFactory,
-      jobGroup,
       servingJob
     )
 
@@ -556,11 +552,7 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
 
   private[knn] val sparkSession: SparkSession
 
-  private[knn] def jobGroup: String
-
-  private[knn] def servingJob: Future[_]
-
-  @volatile private[knn] var disposed: Boolean = false
+  private[knn] def servingJob: ServingJob
 
   /** Param for whether the index items were partitioned by a partition column (true) or by identifier (false). Unset
     * when a loaded model does not record it.
@@ -595,7 +587,7 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   /** @group setParam */
   def setK(value: Int): this.type = set(k, value)
 
-  def isDisposed: Boolean = disposed
+  def isDisposed: Boolean = servingJob.isDisposed
 
   def partitionSummaries(): DataFrame
 
@@ -604,7 +596,7 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
       throw new IllegalStateException("Model is disposed.")
     }
 
-    servingJob.value.foreach {
+    servingJob.job.value.foreach {
       case Failure(e) =>
         throw new IllegalStateException(
           s"Index servers for this model stopped: ${e.getMessage}. Refit or reload the model.",
@@ -615,13 +607,30 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
     }
   }
 
-  /** Disposes of the spark resources associated with this model. Afterward it can no longer be used */
-  override def dispose(): Unit = {
-    sparkSession.sparkContext.cancelJobGroup(jobGroup)
+  /** Disposes of the spark resources associated with this model and its copies. Afterward none of them can be used */
+  override def dispose(): Unit = servingJob.dispose()
 
+}
+
+/** The Spark job that serves the indices of a model, shared by the model and its copies.
+  *
+  * @param sparkContext
+  *   the spark context the job runs in
+  * @param jobGroup
+  *   job group of the job
+  * @param job
+  *   the running job
+  */
+private[knn] final class ServingJob(sparkContext: SparkContext, val jobGroup: String, val job: Future[_]) {
+
+  @volatile private var disposed = false
+
+  def isDisposed: Boolean = disposed
+
+  def dispose(): Unit = {
+    sparkContext.cancelJobGroup(jobGroup)
     disposed = true
   }
-
 }
 
 /** Contains the core knn search logic
@@ -956,7 +965,6 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       sc,
       registrations,
       indexClientFactory,
-      jobGroup,
       servingJob
     )
   }
@@ -1084,7 +1092,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       numReplicas: Int
   )(implicit
       indexServerFactory: IndexServerFactory[TId, TVector, TItem, TDistance]
-  ): (Map[PartitionAndReplica, InetSocketAddress], Future[_]) = {
+  ): (Map[PartitionAndReplica, InetSocketAddress], ServingJob) = {
 
     val numPartitions = indexRdd.partitions.length
 
@@ -1161,7 +1169,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           Future.failed(new IllegalStateException("Index servers stopped before all of them registered."))
         )
 
-      Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf) -> job
+      Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf) ->
+      new ServingJob(sparkContext, jobGroup, job)
 
     } finally {
       server.shutdown()
