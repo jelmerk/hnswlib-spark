@@ -88,11 +88,9 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
     new LinkedBlockingQueue[Runnable]()
   )
 
-  private val executionContext: ExecutionContext = ExecutionContext.fromExecutor(executor)
+  private implicit val executionContext: ExecutionContext = ExecutionContext.fromExecutor(executor)
 
-  private implicit val ec: ExecutionContext = ExecutionContext.global
-  private val service                       =
-    new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)
+  private val service = new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)
 
   // Build the gRPC server
   private val server = NettyServerBuilder
