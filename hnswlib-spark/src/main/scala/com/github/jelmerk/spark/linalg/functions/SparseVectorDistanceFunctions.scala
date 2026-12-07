@@ -16,11 +16,9 @@ object SparseVectorDistanceFunctions {
     *   Cosine distance between u and v.
     */
   def cosineDistance(u: SparseVector, v: SparseVector): Double = {
-    val denom = norm(u) * norm(v)
-    val dot   = innerProduct(u, v)
+    val distance = 1 - innerProduct(u, v) / (norm(u) * norm(v))
 
-    if (denom < 1e-10) 1d
-    else 1 - dot / denom
+    if (distance.isNaN) 1d else distance
   }
 
   /** Calculates the inner product.

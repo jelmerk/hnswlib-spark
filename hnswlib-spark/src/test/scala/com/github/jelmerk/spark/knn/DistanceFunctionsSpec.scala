@@ -38,6 +38,14 @@ class DistanceFunctionsSpec extends AnyWordSpec {
     "treat a zero vector as having cosine distance 1" in {
       floatArrayDistanceFunction("cosine")(zero.map(_.toFloat), other.map(_.toFloat)) should be(1f)
       doubleArrayDistanceFunction("cosine")(zero, other) should be(1d)
+      vectorDistanceFunction("cosine")(Vectors.dense(zero), Vectors.dense(other)) should be(1d)
+      vectorDistanceFunction("cosine")(Vectors.dense(zero).toSparse, Vectors.dense(other).toSparse) should be(1d)
+    }
+
+    "give identical tiny vectors cosine distance 0" in {
+      val tiny = Array(1e-6, 0d)
+      vectorDistanceFunction("cosine")(Vectors.dense(tiny), Vectors.dense(tiny)) should be(0d +- 1e-9)
+      vectorDistanceFunction("cosine")(Vectors.dense(tiny).toSparse, Vectors.dense(tiny).toSparse) should be(0d +- 1e-9)
     }
 
     "treat two zero vectors as having bray-curtis distance 0" in {
