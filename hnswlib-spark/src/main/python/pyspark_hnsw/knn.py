@@ -1,6 +1,5 @@
-from typing import Any, Dict, TypeVar, Type
+from typing import Any, Dict
 
-from py4j.java_gateway import JavaObject
 from pyspark.ml.wrapper import JavaEstimator, JavaModel
 from pyspark.ml.param.shared import (
     Params,
@@ -10,13 +9,13 @@ from pyspark.ml.param.shared import (
     TypeConverters,
 )
 from pyspark.mllib.common import inherit_doc
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame
 
 # noinspection PyProtectedMember
 from pyspark import keyword_only
 
-# noinspection PyProtectedMember
-from pyspark.ml.util import JavaMLReadable, JavaMLWritable, MLReadable, MLReader, _jvm
+from pyspark.ml.util import JavaMLWritable
+from pyspark_hnsw.util import HnswLibMLReader, HnswLibMLReadable, _without_none
 
 
 __all__ = [
@@ -27,9 +26,6 @@ __all__ = [
     "HnswLibMLReader",
 ]
 
-RL = TypeVar("RL", bound="MLReadable")
-JR = TypeVar("JR", bound="HnswLibMLReader")
-
 
 class KnnModel(JavaModel):
     def partitionSummaries(self) -> DataFrame:
@@ -39,42 +35,6 @@ class KnnModel(JavaModel):
     def dispose(self) -> None:
         assert self._java_obj is not None
         return self._java_obj.dispose()
-
-
-@inherit_doc
-class HnswLibMLReader(MLReader[RL]):
-    """
-    (Private) Specialization of :py:class:`MLReader` for :py:class:`JavaParams` types
-    """
-
-    def __init__(self, clazz: Type["JavaMLReadable[RL]"], java_class: str) -> None:
-        super(HnswLibMLReader, self).__init__()
-        self._clazz = clazz
-        self.java_class = java_class
-        self._jread = self._load_java_obj(clazz, java_class).read()
-
-    def load(self, path: str) -> RL:
-        """Load the ML instance from the input path."""
-        if not isinstance(path, str):
-            raise TypeError("path should be a string, got type %s" % type(path))
-        java_obj = self._jread.load(path)
-        return self._clazz._from_java(java_obj)
-
-    def session(self: JR, sparkSession: SparkSession) -> JR:
-        """Sets the Spark Session to use for loading."""
-        self._jread.session(sparkSession._jsparkSession)
-        return self
-
-    @classmethod
-    def _load_java_obj(
-        cls, clazz: Type["JavaMLReadable[RL]"], java_class: str
-    ) -> "JavaObject":
-        """Load the peer Java object of the ML instance."""
-
-        java_obj = _jvm()
-        for name in java_class.split("."):
-            java_obj = getattr(java_obj, name)
-        return java_obj
 
 
 # noinspection PyPep8Naming
@@ -97,6 +57,10 @@ class _KnnModelParams(HasFeaturesCol, HasPredictionCol):
         "number of neighbors to find",
         typeConverter=TypeConverters.toInt,
     )
+
+    def __init__(self, *args: Any) -> None:
+        super(_KnnModelParams, self).__init__(*args)
+        self._setDefault(k=5)
 
     def getQueryPartitionsCol(self) -> str:
         """
@@ -168,6 +132,10 @@ class _KnnParams(_KnnModelParams):
         + "of a distance function",
         typeConverter=TypeConverters.toString,
     )
+
+    def __init__(self, *args: Any) -> None:
+        super(_KnnParams, self).__init__(*args)
+        self._setDefault(identifierCol="id", distanceFunction="cosine", numReplicas=0)
 
     def getNumThreads(self) -> int:
         """
@@ -248,6 +216,10 @@ class _HnswParams(_HnswModelParams, _KnnParams):
         typeConverter=TypeConverters.toInt,
     )
 
+    def __init__(self, *args: Any) -> None:
+        super(_HnswParams, self).__init__(*args)
+        self._setDefault(m=16, ef=10, efConstruction=200)
+
     def getEf(self) -> int:
         """
         Gets the value of ef or its default value.
@@ -272,14 +244,13 @@ class BruteForceSimilarityModel(
     KnnModel,
     _KnnModelParams,
     JavaMLWritable,
+    HnswLibMLReadable["BruteForceSimilarityModel"],
 ):
     """
     Model fitted by BruteForce.
     """
 
-    _classpath_model = (
-        "com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarityModel"
-    )
+    _java_class = "com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarityModel"
 
     def setQueryPartitionsCol(self, value: str) -> "BruteForceSimilarityModel":
         """
@@ -305,10 +276,6 @@ class BruteForceSimilarityModel(
         """
         return self._set(featuresCol=value)
 
-    @classmethod
-    def read(cls) -> HnswLibMLReader["BruteForceSimilarityModel"]:
-        return HnswLibMLReader(cls, cls._classpath_model)
-
 
 # noinspection PyPep8Naming
 @inherit_doc
@@ -316,6 +283,7 @@ class BruteForceSimilarity(
     JavaEstimator[BruteForceSimilarityModel],
     _KnnParams,
     JavaMLWritable,
+    HnswLibMLReadable["BruteForceSimilarity"],
 ):
     """
     Exact nearest neighbour search.
@@ -323,7 +291,7 @@ class BruteForceSimilarity(
 
     _input_kwargs: Dict[str, Any]
 
-    _classpath_model = "com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarity"
+    _java_class = "com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarity"
 
     # noinspection PyUnusedLocal
     @keyword_only
@@ -342,9 +310,7 @@ class BruteForceSimilarity(
         initialModelPath=None,
     ):
         super(BruteForceSimilarity, self).__init__()
-        self._java_obj = self._new_java_obj(
-            "com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarity", self.uid
-        )
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
 
         kwargs = self._input_kwargs
         self.setParams(**kwargs)
@@ -425,30 +391,31 @@ class BruteForceSimilarity(
         numThreads=None,
         featuresCol="features",
         predictionCol="prediction",
-        numPartitions=1,
+        numPartitions=None,
         numReplicas=0,
         k=5,
         distanceFunction="cosine",
         initialModelPath=None,
     ) -> "BruteForceSimilarity":
         kwargs = self._input_kwargs
-        return self._set(**kwargs)
+        return self._set(**_without_none(kwargs))
 
     def _create_model(self, java_model) -> BruteForceSimilarityModel:
         return BruteForceSimilarityModel(java_model)
 
-    @classmethod
-    def read(cls) -> HnswLibMLReader["BruteForceSimilarity"]:
-        return HnswLibMLReader(cls, cls._classpath_model)
-
 
 # noinspection PyPep8Naming
-class HnswSimilarityModel(KnnModel, _HnswModelParams, JavaMLWritable):
+class HnswSimilarityModel(
+    KnnModel,
+    _HnswModelParams,
+    JavaMLWritable,
+    HnswLibMLReadable["HnswSimilarityModel"],
+):
     """
     Model fitted by Hnsw.
     """
 
-    _classpath_model = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel"
+    _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel"
 
     def setQueryPartitionsCol(self, value: str) -> "HnswSimilarityModel":
         """
@@ -474,10 +441,6 @@ class HnswSimilarityModel(KnnModel, _HnswModelParams, JavaMLWritable):
         """
         return self._set(featuresCol=value)
 
-    @classmethod
-    def read(cls) -> HnswLibMLReader["HnswSimilarityModel"]:
-        return HnswLibMLReader(cls, cls._classpath_model)
-
 
 # noinspection PyPep8Naming
 @inherit_doc
@@ -485,12 +448,13 @@ class HnswSimilarity(
     JavaEstimator[HnswSimilarityModel],
     _HnswParams,
     JavaMLWritable,
+    HnswLibMLReadable["HnswSimilarity"],
 ):
     """
     Approximate nearest neighbour search.
     """
 
-    _classpath_model = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarity"
+    _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarity"
 
     # noinspection PyUnusedLocal
     @keyword_only
@@ -505,16 +469,14 @@ class HnswSimilarity(
         m=16,
         ef=10,
         efConstruction=200,
-        numPartitions=1,
+        numPartitions=None,
         numReplicas=0,
         k=5,
         distanceFunction="cosine",
         initialModelPath=None,
     ):
         super(HnswSimilarity, self).__init__()
-        self._java_obj = self._new_java_obj(
-            "com.github.jelmerk.spark.knn.hnsw.HnswSimilarity", self.uid
-        )
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
 
         kwargs = self._input_kwargs
         self.setParams(**kwargs)
@@ -623,14 +585,10 @@ class HnswSimilarity(
         initialModelPath=None,
     ) -> "HnswSimilarity":
         kwargs = self._input_kwargs
-        return self._set(**kwargs)
+        return self._set(**_without_none(kwargs))
 
     def _create_model(self, java_model) -> HnswSimilarityModel:
         return HnswSimilarityModel(java_model)
-
-    @classmethod
-    def read(cls) -> HnswLibMLReader["HnswSimilarity"]:
-        return HnswLibMLReader(cls, cls._classpath_model)
 
 
 HnswSimilarityModelImpl = HnswSimilarityModel

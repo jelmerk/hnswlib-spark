@@ -5,7 +5,8 @@ from pyspark.mllib.common import inherit_doc
 
 # noinspection PyProtectedMember
 from pyspark import keyword_only
-from pyspark.ml.util import JavaMLReadable, JavaMLWritable
+from pyspark.ml.util import JavaMLWritable
+from pyspark_hnsw.util import HnswLibMLReadable, _without_none
 
 __all__ = ["KnnSimilarityEvaluator"]
 
@@ -13,11 +14,13 @@ __all__ = ["KnnSimilarityEvaluator"]
 # noinspection PyPep8Naming
 @inherit_doc
 class KnnSimilarityEvaluator(
-    JavaEvaluator, JavaMLReadable["KnnSimilarityEvaluator"], JavaMLWritable
+    JavaEvaluator, JavaMLWritable, HnswLibMLReadable["KnnSimilarityEvaluator"]
 ):
     """
     Evaluate the performance of a knn model.
     """
+
+    _java_class = "com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator"
 
     approximateNeighborsCol: Param[str] = Param(
         Params._dummy(),
@@ -40,8 +43,10 @@ class KnnSimilarityEvaluator(
         exactNeighborsCol="exactNeighbors",
     ):
         super(JavaEvaluator, self).__init__()
-        self._java_obj = self._new_java_obj(
-            "com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator", self.uid
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
+        self._setDefault(
+            approximateNeighborsCol="approximateNeighbors",
+            exactNeighborsCol="exactNeighbors",
         )
 
         kwargs = self._input_kwargs
@@ -78,4 +83,4 @@ class KnnSimilarityEvaluator(
         exactNeighborsCol="exactNeighbors",
     ) -> "KnnSimilarityEvaluator":
         kwargs = self._input_kwargs
-        return self._set(**kwargs)
+        return self._set(**_without_none(kwargs))
