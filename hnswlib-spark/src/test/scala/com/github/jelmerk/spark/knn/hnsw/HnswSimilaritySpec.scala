@@ -8,8 +8,15 @@ import scala.concurrent.Await
 import scala.concurrent.duration._
 
 import com.github.jelmerk.TestHelpers._
+import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
 import com.github.jelmerk.index.PartitionSummary
 import com.github.jelmerk.spark.SharedSparkContext
+import com.github.jelmerk.spark.knn.{
+  floatArrayDistanceFunction,
+  IntFloatArrayIndexItem,
+  IntFloatArrayIndexItemSerializer,
+  IntSerializer
+}
 import org.apache.spark.SparkConf
 import org.apache.spark.ml.linalg.{DenseVector, SparseVector, Vectors}
 import org.apache.spark.ml.param.ParamMap
@@ -353,6 +360,72 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         withDisposableResource(refit.fit(newItems)) { model =>
           model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(3)
         }
+      }
+    }
+
+    "replace the vector of an item that is already in the initial model" in {
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        val items = Seq(InputRow(1, Array(1f, 0f)), InputRow(2, Array(0.7f, 0.7f))).toDF()
+        withDisposableResource(hnsw.fit(items))(_.write.overwrite().save(path))
+
+        val refit = hnsw.copy(ParamMap.empty).setInitialModelPath(path)
+        withDisposableResource(refit.fit(Seq(InputRow(1, Array(0f, 1f))).toDF())) { model =>
+          val query  = Seq(InputRow(9, Array(0f, 1f))).toDF()
+          val result = model.transform(query).as[OutputRow[Int, Array[Float], Float]].head()
+
+          result.neighbors.map(_.neighbor) should be(Seq(1, 2))
+          result.neighbors.head.distance should be(0f +- 1e-6f)
+        }
+      }
+    }
+
+    "reject updating an item in an initial model that cannot update items" in {
+      withTempFolder { folder =>
+        val path       = new File(folder, "model").getCanonicalPath
+        val similarity = hnsw.copy(ParamMap.empty).setNumPartitions(1)
+
+        withDisposableResource(similarity.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
+
+        val legacyIndex = HnswIndex[Int, Array[Float], IntFloatArrayIndexItem, Float](
+          dimensions = 2,
+          distanceFunction = floatArrayDistanceFunction("cosine"),
+          maxItemCount = 1,
+          removeEnabled = false,
+          itemIdSerializer = IntSerializer,
+          itemSerializer = IntFloatArrayIndexItemSerializer
+        )
+        legacyIndex.add(IntFloatArrayIndexItem(1, Array(1f, 0f)))
+        val out = Files.newOutputStream(Paths.get(path, "indices", "0"))
+        try legacyIndex.save(out)
+        finally out.close()
+        Files.deleteIfExists(Paths.get(path, "indices", ".0.crc"))
+
+        val refit = similarity.copy(ParamMap.empty).setInitialModelPath(path)
+
+        val exception = intercept[Exception](refit.fit(Seq(InputRow(1, Array(0f, 1f))).toDF()))
+        exception.getMessage should include("cannot update items")
+      }
+    }
+
+    "reject a refit that sets a different m or distance function" in {
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
+
+        val newItems = Seq(InputRow(2, Array(0f, 1f))).toDF()
+
+        val differentM = intercept[Exception] {
+          hnsw.copy(ParamMap.empty).setInitialModelPath(path).setM(32).fit(newItems)
+        }
+        differentM.getMessage should include("so m cannot be set to 32")
+
+        val differentDistanceFunction = intercept[IllegalArgumentException] {
+          hnsw.copy(ParamMap.empty).setInitialModelPath(path).setDistanceFunction("euclidean").fit(newItems)
+        }
+        differentDistanceFunction.getMessage should include("so distanceFunction cannot be set to euclidean")
       }
     }
 

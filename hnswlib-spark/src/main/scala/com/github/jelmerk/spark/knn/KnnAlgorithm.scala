@@ -54,7 +54,8 @@ private final case class ModelParameters(
     predictionCol: String,
     k: Int,
     queryPartitionsCol: Option[String],
-    partitionedByColumn: Option[Boolean]
+    partitionedByColumn: Option[Boolean],
+    distanceFunction: Option[String]
 )
 
 private[knn] trait IndexType {
@@ -400,7 +401,8 @@ private[knn] class KnnModelWriter[
         predictionCol = instance.getPredictionCol,
         k = instance.getK,
         queryPartitionsCol = Option(instance.queryPartitionsCol).filter(instance.isSet).map(instance.getOrDefault),
-        partitionedByColumn = instance.get(instance.partitionedByColumn)
+        partitionedByColumn = instance.get(instance.partitionedByColumn),
+        distanceFunction = instance.get(instance.distanceFunction)
       )
     )
 
@@ -531,6 +533,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
     val params = metadata.paramMap
 
     params.partitionedByColumn.foreach(model.setPartitionedByColumn)
+    params.distanceFunction.foreach(model.setDistanceFunction)
 
     params.queryPartitionsCol
       .fold(model)(model.setQueryPartitionsCol)
@@ -571,6 +574,14 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   )
 
   private[knn] def setPartitionedByColumn(value: Boolean): this.type = set(partitionedByColumn, value)
+
+  /** Param for the distance function the index was built with. Unset when a loaded model does not record it.
+    *
+    * @group param
+    */
+  final val distanceFunction = new Param[String](this, "distanceFunction", "distance function the index was built with")
+
+  private[knn] def setDistanceFunction(value: String): this.type = set(distanceFunction, value)
 
   /** @group setParam */
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
@@ -804,7 +815,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
         )
     }
 
-    copyValues(model).setPartitionedByColumn(isDefined(partitionCol))
+    copyValues(model).setPartitionedByColumn(isDefined(partitionCol)).setDistanceFunction(getDistanceFunction)
   }
 
   override def transformSchema(schema: StructType): StructType =
@@ -859,6 +870,14 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
           )
         }
       }
+
+      metadata.paramMap.distanceFunction
+        .filter(initial => isSet(distanceFunction) && initial != getDistanceFunction)
+        .foreach { initial =>
+          throw new IllegalArgumentException(
+            s"The initial model uses distance function $initial, so distanceFunction cannot be set to $getDistanceFunction."
+          )
+        }
     }
 
     val serializableConfiguration = new SerializableConfiguration(sparkContext.hadoopConfiguration)
@@ -889,6 +908,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
           val index = existingIndexOption
             .filter(_.nonEmpty)
+            .map(prepareInitialIndex[TId, TVector, TItem, TDistance](_, items))
             .getOrElse(
               items.headOption.fold(emptyIndex[TId, TVector, TItem, TDistance]) { item =>
                 createIndex[TId, TVector, TItem, TDistance](
@@ -940,6 +960,21 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       servingJob
     )
   }
+
+  /** Prepares an index loaded from the initial model for adding items to it.
+    *
+    * @param index
+    *   the index loaded from the initial model
+    * @param items
+    *   the items that will be added to the index
+    * @return
+    *   the index to add the items to
+    */
+  @annotation.nowarn("cat=unused-params")
+  protected def prepareInitialIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](
+      index: TIndex[TId, TVector, TItem, TDistance],
+      items: Seq[TItem]
+  ): TIndex[TId, TVector, TItem, TDistance] = index
 
   private def partitionIndexDataset[TItem <: Item[_, _] with Product: ClassTag: TypeTag](
       dataset: Dataset[_]

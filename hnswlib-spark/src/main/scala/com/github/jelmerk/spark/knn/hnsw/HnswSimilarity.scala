@@ -221,10 +221,38 @@ class HnswSimilarity(override val uid: String)
       getM,
       getEf,
       getEfConstruction,
-      removeEnabled = false,
+      removeEnabled = true,
       idSerializer,
       itemSerializer
     )
+
+  override protected def prepareInitialIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](
+      index: HnswIndex[TId, TVector, TItem, TDistance],
+      items: Seq[TItem]
+  ): HnswIndex[TId, TVector, TItem, TDistance] = {
+    if (isSet(m) && index.m != getM) {
+      throw new IllegalArgumentException(s"The initial model was built with m ${index.m}, so m cannot be set to $getM.")
+    }
+
+    if (isSet(efConstruction) && index.efConstruction != getEfConstruction) {
+      throw new IllegalArgumentException(
+        s"The initial model was built with efConstruction ${index.efConstruction}, " +
+          s"so efConstruction cannot be set to $getEfConstruction."
+      )
+    }
+
+    if (!index.removeEnabled && items.exists(item => index.contains(item.id))) {
+      throw new IllegalArgumentException(
+        "The initial model cannot update items because it was saved by an older version, and some items are already in it."
+      )
+    }
+
+    if (isSet(ef)) {
+      index.ef = getEf
+    }
+
+    index
+  }
 
   override protected def emptyIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance]
       : HnswIndex[TId, TVector, TItem, TDistance] =
