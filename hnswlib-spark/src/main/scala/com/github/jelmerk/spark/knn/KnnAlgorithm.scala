@@ -1169,8 +1169,16 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           Future.failed(new IllegalStateException("Index servers stopped before all of them registered."))
         )
 
-      Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf) ->
-      new ServingJob(sparkContext, jobGroup, job)
+      var registered = false
+      try {
+        val registrations = Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf)
+        registered = true
+        registrations -> new ServingJob(sparkContext, jobGroup, job)
+      } finally {
+        if (!registered) {
+          job.cancel()
+        }
+      }
 
     } finally {
       server.shutdown()

@@ -20,7 +20,9 @@ import com.github.jelmerk.spark.knn.{
 import org.apache.spark.SparkConf
 import org.apache.spark.ml.linalg.{DenseVector, SparseVector, Vectors}
 import org.apache.spark.ml.param.ParamMap
+import org.scalatest.concurrent.Eventually._
 import org.scalatest.matchers.should.Matchers._
+import org.scalatest.time.{Seconds, Span}
 import org.scalatest.wordspec.AnyWordSpec
 
 class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
@@ -93,6 +95,34 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
       model.isDisposed should be(true)
       the[IllegalStateException] thrownBy model.transform(items) should have message "Model is disposed."
+    }
+
+    "stop the index servers when fit is interrupted while waiting for them to register" in {
+      val activeJobs = () => spark.sparkContext.statusTracker.getActiveJobIds()
+
+      eventually(timeout(Span(60, Seconds)))(activeJobs() shouldBe empty)
+
+      val numPartitions = Runtime.getRuntime.availableProcessors() + 1
+      val items         = (1 to numPartitions * 2).map(id => InputRow(id, Array(id.toFloat, 1f))).toDF()
+      val similarity    = hnsw.copy(ParamMap.empty).setNumPartitions(numPartitions)
+
+      val fitting = new Thread(() =>
+        try similarity.fit(items).dispose()
+        catch { case _: InterruptedException => () }
+      )
+      fitting.start()
+
+      eventually(timeout(Span(60, Seconds))) {
+        val statusTracker = spark.sparkContext.statusTracker
+        val runningTasks  = statusTracker.getActiveStageIds().flatMap(statusTracker.getStageInfo).map(_.numActiveTasks)
+        runningTasks.sum should be(numPartitions - 1)
+      }
+      Thread.sleep(2000)
+
+      fitting.interrupt()
+      fitting.join(60000)
+
+      eventually(timeout(Span(60, Seconds)))(activeJobs() shouldBe empty)
     }
 
     "index and query dense vectors" in {
