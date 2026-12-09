@@ -2,7 +2,7 @@ import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
 
-val hnswLibVersion = "1.2.2"
+val hnswLibVersion = "1.2.3"
 val sparkVersion   = settingKey[String]("Spark version")
 val venvFolder     = settingKey[String]("Venv folder")
 val pythonVersion  = settingKey[String]("Python version")
@@ -38,7 +38,8 @@ ThisBuild / javaOptions := Seq(
   "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
   "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
   "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
-  "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED"
+  "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+  "--add-modules=jdk.incubator.vector"
 )
 
 ThisBuild / scalacOptions ++= Seq(

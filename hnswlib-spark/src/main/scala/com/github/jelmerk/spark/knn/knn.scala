@@ -21,6 +21,7 @@ import com.github.jelmerk.hnswlib.scala.{
   ObjectSerializer
 }
 import com.github.jelmerk.hnswlib.scala.jdk17DistanceFunctions.{
+  vectorFloat128CanberraDistance,
   vectorFloat128EuclideanDistance,
   vectorFloat128InnerProduct,
   vectorFloat128ManhattanDistance
@@ -520,6 +521,7 @@ package object knn {
     (name, vectorApiAvailable) match {
       case ("bray-curtis", true)   => FloatArrayDistanceFunctions.vectorApiBrayCurtisDistance
       case ("bray-curtis", _)      => FloatArrayDistanceFunctions.brayCurtisDistance
+      case ("canberra", true)      => vectorFloat128CanberraDistance
       case ("canberra", _)         => floatCanberraDistance
       case ("correlation", _)      => FloatArrayDistanceFunctions.correlationDistance
       case ("cosine", true)        => FloatArrayDistanceFunctions.vectorApiCosineDistance

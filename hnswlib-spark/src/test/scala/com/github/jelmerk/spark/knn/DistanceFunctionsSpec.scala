@@ -1,5 +1,7 @@
 package com.github.jelmerk.spark.knn
 
+import com.github.jelmerk.hnswlib.scala.floatCanberraDistance
+import com.github.jelmerk.spark.linalg.functions.FloatArrayDistanceFunctions
 import org.apache.spark.ml.linalg.Vectors
 import org.scalatest.matchers.should.Matchers._
 import org.scalatest.wordspec.AnyWordSpec
@@ -33,6 +35,20 @@ class DistanceFunctionsSpec extends AnyWordSpec {
           vectorDistanceFunction(name)(Vectors.dense(u).toSparse, Vectors.dense(v).toSparse).isNaN should be(false)
         }
       }
+    }
+
+    "return finite distances for zero and constant float arrays without the vector API" in {
+      val functions = Seq[(Array[Float], Array[Float]) => Float](
+        FloatArrayDistanceFunctions.brayCurtisDistance,
+        floatCanberraDistance,
+        FloatArrayDistanceFunctions.correlationDistance,
+        FloatArrayDistanceFunctions.cosineDistance
+      )
+
+      for {
+        function <- functions
+        (u, v)   <- pairs
+      } function(u.map(_.toFloat), v.map(_.toFloat)).isNaN should be(false)
     }
 
     "treat a zero vector as having cosine distance 1" in {
