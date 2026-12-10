@@ -57,7 +57,7 @@ ThisBuild / scalacOptions ++= Seq(
 
 ThisBuild / versionScheme := Some("early-semver")
 
-ThisBuild / sparkVersion := sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.5")
+ThisBuild / sparkVersion := sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.10")
 
 ThisBuild / pythonVersion := {
   if (sparkVersion.value >= "4.3.0") "python3.11"
