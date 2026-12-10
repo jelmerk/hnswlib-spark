@@ -73,7 +73,7 @@ ThisBuild / crossScalaVersions := {
   } else if (sparkVersion.value >= "4.0.0") {
     Seq("2.13.16")
   } else {
-    Seq("2.12.20", "2.13.16")
+    Seq("2.12.21", "2.13.16")
   }
 }
 
@@ -81,7 +81,7 @@ ThisBuild / resolvers += "Local Maven Repository" at "file://" + Path.userHome.a
 
 ThisBuild / scapegoatIgnoredFiles := Seq(".*/src_managed/.*")
 
-ThisBuild / scapegoatVersion := (if (scalaVersion.value >= "2.13.17") "3.4.1" else "3.1.9")
+ThisBuild / scapegoatVersion := (if (scalaVersion.value == "2.13.16") "3.1.9" else "3.4.1")
 
 lazy val publishSettings = Seq(
   pomIncludeRepository := { _ => false },
