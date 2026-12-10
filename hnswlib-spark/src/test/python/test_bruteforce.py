@@ -4,7 +4,7 @@ from pathlib import Path
 from pyspark_hnsw.knn import BruteForceSimilarityModel, BruteForceSimilarity
 from pyspark.ml.linalg import Vectors
 from pyspark.sql import functions as F
-from pyspark.sql import SparkSession
+from pyspark.sql import DataFrame, SparkSession
 
 @pytest.fixture
 def bruteforce() -> BruteForceSimilarity:
@@ -46,7 +46,8 @@ def test_hnsw_partition_summaries(spark: SparkSession, bruteforce: BruteForceSim
     try:
         df = model.partitionSummaries()
 
-        assert df.count() == 1
+        assert isinstance(df, DataFrame)
+        assert [row.size for row in df.collect()] == [3]
     finally:
         model.dispose()
 

@@ -41,6 +41,7 @@ class Normalizer(override val uid: String)
     case VectorType               => dataset.withColumn(getOutputCol, normalizeVector(col(getInputCol)))
     case ArrayType(FloatType, _)  => dataset.withColumn(getOutputCol, normalizeFloatArray(col(getInputCol)))
     case ArrayType(DoubleType, _) => dataset.withColumn(getOutputCol, normalizeDoubleArray(col(getInputCol)))
+    case _                        => throw invalidInputType
   }
 
   override def copy(extra: ParamMap): Transformer = defaultCopy(extra)
@@ -65,12 +66,15 @@ class Normalizer(override val uid: String)
     }
 
     if (!inputColHasValidDataType) {
-      throw new IllegalArgumentException(s"Input column $getInputCol must be a float array, double array or vector.")
+      throw invalidInputType
     }
 
     schema
       .add(getOutputCol, inputColumnSchema.dataType, inputColumnSchema.nullable)
   }
+
+  private def invalidInputType: IllegalArgumentException =
+    new IllegalArgumentException(s"Input column $getInputCol must be a float array, double array or vector.")
 
   private def magnitude(vector: Vector): Double = {
     val values = vector match {
@@ -81,19 +85,25 @@ class Normalizer(override val uid: String)
   }
 
   private val normalizeFloatArray: UserDefinedFunction = udf { value: Seq[Float] =>
-    VectorUtils.normalize(value.toArray)
+    val array = value.toArray
+    if (VectorUtils.magnitude(array) == 0) array else VectorUtils.normalize(array)
   }
 
   private val normalizeDoubleArray: UserDefinedFunction = udf { value: Seq[Double] =>
-    VectorUtils.normalize(value.toArray)
+    val array = value.toArray
+    if (VectorUtils.magnitude(array) == 0) array else VectorUtils.normalize(array)
   }
 
   private val normalizeVector: UserDefinedFunction = udf[Vector, Vector] { value =>
-    val normFactor = 1 / magnitude(value)
+    val norm = magnitude(value)
 
-    value match {
-      case v: SparseVector => new SparseVector(v.size, v.indices, v.values.map(_ * normFactor))
-      case v: DenseVector  => new DenseVector(v.values.map(_ * normFactor))
+    if (norm == 0) value
+    else {
+      val normFactor = 1 / norm
+      value match {
+        case v: SparseVector => new SparseVector(v.size, v.indices, v.values.map(_ * normFactor))
+        case v: DenseVector  => new DenseVector(v.values.map(_ * normFactor))
+      }
     }
   }
 

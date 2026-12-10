@@ -2,7 +2,7 @@ package com.github.jelmerk.spark.linalg.functions
 
 import scala.util.Random
 
-import org.apache.spark.ml.linalg.Vector
+import org.apache.spark.ml.linalg.{SparseVector, Vector}
 import org.apache.spark.ml.linalg.Vectors
 import org.scalactic.{Equality, TolerantNumerics}
 import org.scalatest.funsuite.AnyFunSuite
@@ -52,6 +52,54 @@ class SparseVectorDistanceFunctionsSpec extends AnyFunSuite {
 
     }
 
+  }
+
+  test("correlation distance matches dense for vectors with different means") {
+    val pairs = Seq(
+      Vectors.dense(1, 0, 0, 2)     -> Vectors.dense(0, 5, 6, 0),
+      Vectors.dense(1, 2, 0, 0)     -> Vectors.dense(0, 0, 3, 9),
+      Vectors.dense(10, 0, 0, 0, 1) -> Vectors.dense(0, 1, 0, 0, 0)
+    )
+
+    pairs.foreach { case (a, b) =>
+      assert(
+        DenseVectorDistanceFunctions.correlationDistance(a.toDense, b.toDense) === SparseVectorDistanceFunctions
+          .correlationDistance(a.toSparse, b.toSparse)
+      )
+    }
+  }
+
+  private val zero     = Vectors.dense(0, 0, 0)
+  private val nonZero  = Vectors.dense(1, 0, 2)
+  private val distance = Map[String, (Vector, Vector) => Double](
+    "cosine"      -> VectorDistanceFunctions.cosineDistance,
+    "bray-curtis" -> VectorDistanceFunctions.brayCurtisDistance,
+    "canberra"    -> VectorDistanceFunctions.canberraDistance
+  )
+
+  private val expectedForZeroVectors = Seq(
+    ("cosine", zero, zero, 1d),
+    ("cosine", zero, nonZero, 1d),
+    ("bray-curtis", zero, zero, 0d),
+    ("bray-curtis", zero, nonZero, 1d),
+    ("canberra", zero, zero, 0d),
+    ("canberra", zero, nonZero, 2d)
+  )
+
+  expectedForZeroVectors.foreach { case (name, a, b, expected) =>
+    test(s"$name distance of $a and $b is $expected for dense and sparse vectors") {
+      val f = distance(name)
+      assert(f(a.toDense, b.toDense) === expected)
+      assert(f(a.toSparse, b.toSparse) === expected)
+      assert(f(a.toDense, b.toSparse) === expected)
+    }
+  }
+
+  test("canberra distance ignores explicitly stored zeros in sparse vectors") {
+    val a = new SparseVector(3, Array(0, 1), Array(0d, 2d))
+    val b = new SparseVector(3, Array(1, 2), Array(2d, 0d))
+    assert(SparseVectorDistanceFunctions.canberraDistance(a, b) === 0d)
+    assert(SparseVectorDistanceFunctions.canberraDistance(b, a) === 0d)
   }
 
   def createRandomVector(): Vector = Vectors.dense(

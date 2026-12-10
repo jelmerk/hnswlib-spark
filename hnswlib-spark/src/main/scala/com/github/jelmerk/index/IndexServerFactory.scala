@@ -7,9 +7,12 @@ import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
+import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.auth.grpc.BearerTokenAuth
 import com.github.jelmerk.hnswlib.scala.{Index, Item}
 import com.github.jelmerk.index.IndexServiceGrpc.IndexService
 import com.github.jelmerk.spark.knn.Codec
+import io.grpc.{ServerInterceptors, Status}
 import io.grpc.netty.NettyServerBuilder
 import io.grpc.stub.StreamObserver
 import org.apache.commons.io.output.CountingOutputStream
@@ -26,32 +29,56 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
     executionContext: ExecutionContext
 ) extends IndexService {
 
+  private val indexDimensions = index.headOption.map(_.dimensions)
+
   override def search(responseObserver: StreamObserver[SearchResponse]): StreamObserver[SearchRequest] = {
     new StreamObserver[SearchRequest] {
-      override def onNext(request: SearchRequest): Unit = {
+      private var failed = false
 
-        val vector  = vectorCodec.decode(request.getVector)
-        val nearest = index.findNearest(vector, request.k)
+      override def onNext(request: SearchRequest): Unit = if (!failed) {
+        val queryDimensions = dimensions(request.getVector)
 
-        val results = nearest.map { searchResult =>
-          val id       = idCodec.encode(searchResult.item.id)
-          val distance = distanceCodec.encode(searchResult.distance)
+        indexDimensions.filter(_ != queryDimensions) match {
+          case Some(expected) =>
+            failed = true
+            responseObserver.onError(
+              Status.INVALID_ARGUMENT
+                .withDescription(
+                  s"Query vector has $queryDimensions dimensions but the index holds vectors with $expected dimensions."
+                )
+                .asRuntimeException()
+            )
+          case None =>
+            val vector  = vectorCodec.decode(request.getVector)
+            val nearest = index.findNearest(vector, request.k)
 
-          Result(Some(id), Some(distance))
+            val results = nearest.map { searchResult =>
+              val id       = idCodec.encode(searchResult.item.id)
+              val distance = distanceCodec.encode(searchResult.distance)
+
+              Result(Some(id), Some(distance))
+            }
+
+            responseObserver.onNext(SearchResponse(results))
         }
-
-        val response = SearchResponse(results)
-        responseObserver.onNext(response)
       }
 
-      override def onError(t: Throwable): Unit = {
+      override def onError(t: Throwable): Unit = if (!failed) {
         responseObserver.onError(t)
       }
 
-      override def onCompleted(): Unit = {
+      override def onCompleted(): Unit = if (!failed) {
         responseObserver.onCompleted()
       }
     }
+  }
+
+  private def dimensions(vector: Vector): Int = vector.value match {
+    case Vector.Value.FloatArrayVector(v)  => v.values.length
+    case Vector.Value.DoubleArrayVector(v) => v.values.length
+    case Vector.Value.DenseVector(v)       => v.values.length
+    case Vector.Value.SparseVector(v)      => v.size
+    case Vector.Value.Empty                => 0
   }
 
   override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future {
@@ -78,7 +105,8 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
     distanceCodec: Codec[TDistance, Distance],
     index: Index[TId, TVector, TItem, TDistance],
     hadoopConfig: Configuration,
-    threads: Int
+    threads: Int,
+    token: BearerToken
 ) {
   private val executor = new ThreadPoolExecutor(
     threads,
@@ -88,16 +116,18 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
     new LinkedBlockingQueue[Runnable]()
   )
 
-  private val executionContext: ExecutionContext = ExecutionContext.fromExecutor(executor)
+  private implicit val executionContext: ExecutionContext = ExecutionContext.fromExecutor(executor)
 
-  private implicit val ec: ExecutionContext = ExecutionContext.global
-  private val service                       =
-    new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)
+  private val service = new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)
 
   // Build the gRPC server
   private val server = NettyServerBuilder
     .forAddress(new InetSocketAddress(host, 0))
-    .addService(IndexServiceGrpc.bindService(service, executionContext))
+    .permitKeepAliveTime(10, TimeUnit.SECONDS)
+    .addService(
+      ServerInterceptors
+        .intercept(IndexServiceGrpc.bindService(service, executionContext), BearerTokenAuth.interceptor(token))
+    )
     .build()
 
   def start(): InetSocketAddress = {
@@ -134,7 +164,8 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
       host: String,
       index: Index[TId, TVector, TItem, TDistance],
       hadoopConfig: Configuration,
-      threads: Int
+      threads: Int,
+      token: BearerToken
   ): IndexServer[TId, TVector, TItem, TDistance] = {
     new IndexServer[TId, TVector, TItem, TDistance](
       host,
@@ -143,7 +174,8 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
       distanceCodec,
       index,
       hadoopConfig,
-      threads
+      threads,
+      token
     )
 
   }

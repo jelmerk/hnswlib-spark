@@ -2,7 +2,7 @@ import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
 
-val hnswLibVersion = "1.2.1"
+val hnswLibVersion = "1.2.3"
 val sparkVersion   = settingKey[String]("Spark version")
 val venvFolder     = settingKey[String]("Venv folder")
 val pythonVersion  = settingKey[String]("Python version")
@@ -16,7 +16,7 @@ lazy val pyPackage        = taskKey[Unit]("Package python code")
 lazy val pyPublish        = taskKey[Unit]("Publish python code")
 
 ThisBuild / organization := "com.github.jelmerk"
-ThisBuild / scalaVersion := "2.13.16"
+ThisBuild / scalaVersion := crossScalaVersions.value.head
 
 ThisBuild / fork := true
 
@@ -38,7 +38,8 @@ ThisBuild / javaOptions := Seq(
   "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
   "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
   "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
-  "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED"
+  "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+  "--add-modules=jdk.incubator.vector"
 )
 
 ThisBuild / scalacOptions ++= Seq(
@@ -50,17 +51,26 @@ ThisBuild / scalacOptions ++= Seq(
   "-Ywarn-numeric-widen",
   "-Ywarn-unused",
   "-target:jvm-1.8",
-  "-encoding", "UTF-8"
+  "-encoding",
+  "UTF-8"
 )
 
 ThisBuild / versionScheme := Some("early-semver")
 
-ThisBuild / sparkVersion := sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.5")
+ThisBuild / sparkVersion := sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.10")
 
-ThisBuild / pythonVersion := "python3.9"
+ThisBuild / pythonVersion := {
+  if (sparkVersion.value >= "4.3.0") "python3.11"
+  else if (sparkVersion.value >= "4.1.0") "python3.10"
+  else "python3.9"
+}
 
 ThisBuild / crossScalaVersions := {
-  if (sparkVersion.value >= "4.0.0") {
+  if (sparkVersion.value >= "4.2.0") {
+    Seq("2.13.18")
+  } else if (sparkVersion.value >= "4.1.0") {
+    Seq("2.13.17")
+  } else if (sparkVersion.value >= "4.0.0") {
     Seq("2.13.16")
   } else {
     Seq("2.12.20", "2.13.16")
@@ -70,6 +80,8 @@ ThisBuild / crossScalaVersions := {
 ThisBuild / resolvers += "Local Maven Repository" at "file://" + Path.userHome.absolutePath + "/.m2/repository"
 
 ThisBuild / scapegoatIgnoredFiles := Seq(".*/src_managed/.*")
+
+ThisBuild / scapegoatVersion := (if (scalaVersion.value >= "2.13.17") "3.4.1" else "3.1.9")
 
 lazy val publishSettings = Seq(
   pomIncludeRepository := { _ => false },
@@ -84,9 +96,10 @@ lazy val publishSettings = Seq(
   developers := List(
     Developer("jelmerk", "Jelmer Kuperus", "jkuperus@gmail.com", url("https://github.com/jelmerk"))
   ),
+  ThisBuild / sonatypeCredentialHost := xerial.sbt.Sonatype.sonatypeCentralHost,
   ThisBuild / credentials += Credentials(
     "Sonatype Nexus Repository Manager",
-    "oss.sonatype.org",
+    xerial.sbt.Sonatype.sonatypeCentralHost,
     sys.env.getOrElse("NEXUS_USER", ""),
     sys.env.getOrElse("NEXUS_PASSWORD", "")
   ),
@@ -97,7 +110,6 @@ lazy val publishSettings = Seq(
 lazy val noPublishSettings =
   publish / skip := true
 
-
 lazy val root = (project in file("."))
   .aggregate(uberJar, cosmetic)
   .settings(noPublishSettings)
@@ -106,7 +118,7 @@ lazy val uberJar = (project in file("hnswlib-spark"))
   .settings(
     name := s"hnswlib-spark-uberjar_${sparkVersion.value.split('.').take(2).mkString("_")}",
     noPublishSettings,
-    autoScalaLibrary   := false,
+    autoScalaLibrary := false,
     Compile / unmanagedResourceDirectories += baseDirectory.value / "src" / "main" / "python",
     Compile / unmanagedResources / includeFilter := {
       val pythonSrcDir = baseDirectory.value / "src" / "main" / "python"
@@ -174,13 +186,14 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       val artifactPath = (Compile / assembly).value.getAbsolutePath
       val venv         = venvFolder.value
 
-      if (scalaVersion.value == "2.12.20" && sparkVersion.value < "4.0.0" || sparkVersion.value >= "4.0.0") {
+      if (scalaVersion.value == "2.12.21" && sparkVersion.value < "4.0.0" || sparkVersion.value >= "4.0.0") {
         val ret = Process(
           Seq(s"$venv/bin/pytest", "--junitxml=target/test-reports/TEST-python.xml", "src/test/python"),
           cwd = baseDirectory.value,
           extraEnv = "ARTIFACT_PATH" -> artifactPath,
-          "PYTHONPATH"    -> s"${baseDirectory.value}/src/main/python",
-          "SPARK_TESTING" -> "1"
+          "PYTHONPATH"     -> s"${baseDirectory.value}/src/main/python",
+          "PYSPARK_PYTHON" -> s"$venv/bin/python",
+          "SPARK_TESTING"  -> "1"
         ).!
         require(ret == 0, "Python tests failed")
       } else {
@@ -232,7 +245,7 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       "io.grpc"               % "grpc-netty"           % grpcJavaVersion,
       "org.apache.spark"     %% "spark-hive"           % sparkVersion.value % Provided,
       "org.apache.spark"     %% "spark-mllib"          % sparkVersion.value % Provided,
-      "org.scalatest"        %% "scalatest"            % "3.2.19"           % Test
+      "org.scalatest"        %% "scalatest"            % "3.2.20"           % Test
     )
   )
 
