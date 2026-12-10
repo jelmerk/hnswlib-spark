@@ -120,21 +120,37 @@ dependencies {
 
 1. Create a cluster if you don’t have one already
 
-2. In Libraries tab inside your cluster go to Install New -> Maven -> Coordinates and enter
-   
-   for DBR 13.3 LTS:
+2. In Libraries tab inside your cluster go to Install New -> Maven -> Coordinates and enter the coordinates that
+   match the Spark and Scala version of your Databricks runtime:
+
+   for DBR 13.3 LTS (Spark 3.4, Scala 2.12):
    ```
    com.github.jelmerk:hnswlib-spark_3_4_2.12:{{ site.version_jvm }}
    ```
-   
-   for DBR 14.3 LTS and above:
+
+   for DBR 14.3 LTS, 15.4 LTS and the Scala 2.12 variant of 16.4 LTS (Spark 3.5, Scala 2.12):
    ```
    com.github.jelmerk:hnswlib-spark_3_5_2.12:{{ site.version_jvm }}
    ```
-   
-   for DBR 17.0 and above:   
+
+   for the Scala 2.13 variant of DBR 16.4 LTS (Spark 3.5, Scala 2.13):
+   ```
+   com.github.jelmerk:hnswlib-spark_3_5_2.13:{{ site.version_jvm }}
+   ```
+
+   for DBR 17.3 LTS (Spark 4.0, Scala 2.13):
    ```
    com.github.jelmerk:hnswlib-spark_4_0_2.13:{{ site.version_jvm }}
+   ```
+
+   for DBR 18 LTS (Spark 4.1, Scala 2.13):
+   ```
+   com.github.jelmerk:hnswlib-spark_4_1_2.13:{{ site.version_jvm }}
+   ```
+
+   for DBR 19 (Spark 4.2, Scala 2.13):
+   ```
+   com.github.jelmerk:hnswlib-spark_4_2_2.13:{{ site.version_jvm }}
    ```
 
    then press install
