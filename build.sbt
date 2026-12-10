@@ -245,7 +245,7 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       "io.grpc"               % "grpc-netty"           % grpcJavaVersion,
       "org.apache.spark"     %% "spark-hive"           % sparkVersion.value % Provided,
       "org.apache.spark"     %% "spark-mllib"          % sparkVersion.value % Provided,
-      "org.scalatest"        %% "scalatest"            % "3.2.19"           % Test
+      "org.scalatest"        %% "scalatest"            % "3.2.20"           % Test
     )
   )
 
