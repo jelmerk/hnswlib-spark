@@ -186,7 +186,7 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       val artifactPath = (Compile / assembly).value.getAbsolutePath
       val venv         = venvFolder.value
 
-      if (scalaVersion.value == "2.12.21" && sparkVersion.value < "4.0.0" || sparkVersion.value >= "4.0.0") {
+      if (scalaBinaryVersion.value == "2.12" && sparkVersion.value < "4.0.0" || sparkVersion.value >= "4.0.0") {
         val ret = Process(
           Seq(s"$venv/bin/pytest", "--junitxml=target/test-reports/TEST-python.xml", "src/test/python"),
           cwd = baseDirectory.value,
