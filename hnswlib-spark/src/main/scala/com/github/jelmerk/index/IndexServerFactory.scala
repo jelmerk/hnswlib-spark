@@ -7,10 +7,12 @@ import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
+import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.auth.grpc.BearerTokenAuth
 import com.github.jelmerk.hnswlib.scala.{Index, Item}
 import com.github.jelmerk.index.IndexServiceGrpc.IndexService
 import com.github.jelmerk.spark.knn.Codec
-import io.grpc.Status
+import io.grpc.{ServerInterceptors, Status}
 import io.grpc.netty.NettyServerBuilder
 import io.grpc.stub.StreamObserver
 import org.apache.commons.io.output.CountingOutputStream
@@ -103,7 +105,8 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
     distanceCodec: Codec[TDistance, Distance],
     index: Index[TId, TVector, TItem, TDistance],
     hadoopConfig: Configuration,
-    threads: Int
+    threads: Int,
+    token: BearerToken
 ) {
   private val executor = new ThreadPoolExecutor(
     threads,
@@ -121,7 +124,10 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
   private val server = NettyServerBuilder
     .forAddress(new InetSocketAddress(host, 0))
     .permitKeepAliveTime(10, TimeUnit.SECONDS)
-    .addService(IndexServiceGrpc.bindService(service, executionContext))
+    .addService(
+      ServerInterceptors
+        .intercept(IndexServiceGrpc.bindService(service, executionContext), BearerTokenAuth.interceptor(token))
+    )
     .build()
 
   def start(): InetSocketAddress = {
@@ -158,7 +164,8 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
       host: String,
       index: Index[TId, TVector, TItem, TDistance],
       hadoopConfig: Configuration,
-      threads: Int
+      threads: Int,
+      token: BearerToken
   ): IndexServer[TId, TVector, TItem, TDistance] = {
     new IndexServer[TId, TVector, TItem, TDistance](
       host,
@@ -167,7 +174,8 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
       distanceCodec,
       index,
       hadoopConfig,
-      threads
+      threads,
+      token
     )
 
   }

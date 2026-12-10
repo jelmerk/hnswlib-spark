@@ -11,6 +11,8 @@ import scala.concurrent.duration._
 import scala.util.{Random, Try}
 import scala.util.control.NonFatal
 
+import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.auth.grpc.BearerTokenAuth
 import com.github.jelmerk.registration.PartitionAndReplica
 import com.github.jelmerk.spark.knn.Codec
 import io.grpc.ManagedChannel
@@ -25,6 +27,7 @@ class IndexClient[TId, TVector, TDistance](
     vectorConverter: (String, Row) => Vector,
     idCodec: Codec[TId, Id],
     distanceCodec: Codec[TDistance, Distance],
+    token: BearerToken,
     keepAliveTime: FiniteDuration = 30.seconds,
     keepAliveTimeout: FiniteDuration = 20.seconds
 )(implicit distanceOrdering: Ordering[TDistance]) {
@@ -42,7 +45,7 @@ class IndexClient[TId, TVector, TDistance](
       .keepAliveTimeout(keepAliveTimeout.toMillis, TimeUnit.MILLISECONDS)
       .build()
 
-    (channel, (key, IndexServiceGrpc.stub(channel)))
+    (channel, (key, IndexServiceGrpc.stub(channel).withCallCredentials(BearerTokenAuth.credentials(token))))
   }.unzip
 
   private val partitionClients: IndexedSeq[IndexedSeq[IndexServiceGrpc.IndexServiceStub]] = grpcClients
@@ -251,7 +254,10 @@ class IndexClientFactory[TId, TVector, TDistance](
 )(implicit distanceOrdering: Ordering[TDistance])
     extends Serializable {
 
-  def create(servers: Map[PartitionAndReplica, InetSocketAddress]): IndexClient[TId, TVector, TDistance] =
-    new IndexClient(servers, vectorConverter, idCodec, distanceCodec)
+  def create(
+      servers: Map[PartitionAndReplica, InetSocketAddress],
+      token: BearerToken
+  ): IndexClient[TId, TVector, TDistance] =
+    new IndexClient(servers, vectorConverter, idCodec, distanceCodec, token)
 
 }

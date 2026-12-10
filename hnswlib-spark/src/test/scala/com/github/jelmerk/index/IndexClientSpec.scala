@@ -9,6 +9,7 @@ import scala.concurrent.duration._
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
+import com.github.jelmerk.auth.BearerToken
 import com.github.jelmerk.index.IndexServiceGrpc.IndexService
 import com.github.jelmerk.registration.PartitionAndReplica
 import com.github.jelmerk.spark.knn.Codec
@@ -111,7 +112,8 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
       Map(PartitionAndReplica(0, 0) -> address, PartitionAndReplica(1, 0) -> address),
       (_, _) => vector,
       IdCodec,
-      DistanceCodec
+      DistanceCodec,
+      BearerToken("token")
     )
   }
 
@@ -138,6 +140,7 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
           (_, _) => vector,
           IdCodec,
           DistanceCodec,
+          BearerToken("token"),
           keepAliveTime = 10.seconds,
           keepAliveTimeout = 1.second
         )
@@ -202,7 +205,8 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
           Map(PartitionAndReplica(0, 0) -> address),
           (_, _) => vector,
           IdCodec,
-          DistanceCodec
+          DistanceCodec,
+          BearerToken("token")
         )
 
         try {
