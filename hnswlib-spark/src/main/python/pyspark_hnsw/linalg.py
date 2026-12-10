@@ -1,10 +1,11 @@
 from pyspark.ml.param.shared import HasInputCol, HasOutputCol
 from pyspark.ml.wrapper import JavaTransformer
-from pyspark.ml.util import JavaMLReadable, JavaMLWritable
+from pyspark.ml.util import JavaMLWritable
 from pyspark.mllib.common import inherit_doc
 
 # noinspection PyProtectedMember
 from pyspark import keyword_only
+from pyspark_hnsw.util import HnswLibMLReadable, _without_none
 
 __all__ = ["Normalizer"]
 
@@ -15,22 +16,22 @@ class Normalizer(
     JavaTransformer,
     HasInputCol,
     HasOutputCol,
-    JavaMLReadable["Normalizer"],
     JavaMLWritable,
+    HnswLibMLReadable["Normalizer"],
 ):
     """
     Normalizes vectors to unit norm
     """
 
+    _java_class = "com.github.jelmerk.spark.linalg.Normalizer"
+
     @keyword_only
-    def __init__(self, inputCol="input", outputCol="output"):
+    def __init__(self, inputCol=None, outputCol=None):
         """
-        __init__(self, inputCol="input", outputCol="output")
+        __init__(self, inputCol=None, outputCol=None)
         """
         super(Normalizer, self).__init__()
-        self._java_obj = self._new_java_obj(
-            "com.github.jelmerk.spark.linalg.Normalizer", self.uid
-        )
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
         kwargs = self._input_kwargs
         self.setParams(**kwargs)
 
@@ -47,10 +48,10 @@ class Normalizer(
         return self._set(outputCol=value)
 
     @keyword_only
-    def setParams(self, inputCol="input", outputCol="output") -> "Normalizer":
+    def setParams(self, inputCol=None, outputCol=None) -> "Normalizer":
         """
-        setParams(self, inputCol="input", outputCol="output")
+        setParams(self, inputCol=None, outputCol=None)
         Sets params for this Normalizer.
         """
         kwargs = self._input_kwargs
-        return self._set(**kwargs)
+        return self._set(**_without_none(kwargs))

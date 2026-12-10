@@ -1,14 +1,28 @@
 package com.github.jelmerk.spark.knn.hnsw
 
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths}
+
+import scala.concurrent.Await
+import scala.concurrent.duration._
 
 import com.github.jelmerk.TestHelpers._
+import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
 import com.github.jelmerk.index.PartitionSummary
 import com.github.jelmerk.spark.SharedSparkContext
+import com.github.jelmerk.spark.knn.{
+  floatArrayDistanceFunction,
+  IntFloatArrayIndexItem,
+  IntFloatArrayIndexItemSerializer,
+  IntSerializer
+}
 import org.apache.spark.SparkConf
 import org.apache.spark.ml.linalg.{DenseVector, SparseVector, Vectors}
 import org.apache.spark.ml.param.ParamMap
+import org.scalatest.concurrent.Eventually._
 import org.scalatest.matchers.should.Matchers._
+import org.scalatest.time.{Seconds, Span}
 import org.scalatest.wordspec.AnyWordSpec
 
 class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
@@ -56,6 +70,59 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         result.neighbors.size should be(2) // it couldn't see 3000000 because we only query partition 0
 
       }
+    }
+
+    "fail with a clear error when the index servers have stopped" in {
+      val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
+
+      withDisposableResource(hnsw.fit(items)) { model =>
+        spark.sparkContext.cancelJobGroup(model.servingJob.jobGroup)
+        Await.ready(model.servingJob.job, 1.minute)
+
+        val exception = intercept[IllegalStateException](model.transform(items))
+
+        exception.getMessage should startWith("Index servers for this model stopped")
+      }
+    }
+
+    "dispose a model and its copies together" in {
+      val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
+
+      val model = hnsw.fit(items)
+      val copy  = model.copy(ParamMap.empty).setK(1)
+
+      copy.dispose()
+
+      model.isDisposed should be(true)
+      the[IllegalStateException] thrownBy model.transform(items) should have message "Model is disposed."
+    }
+
+    "stop the index servers when fit is interrupted while waiting for them to register" in {
+      val activeJobs = () => spark.sparkContext.statusTracker.getActiveJobIds()
+
+      eventually(timeout(Span(60, Seconds)))(activeJobs() shouldBe empty)
+
+      val numPartitions = Runtime.getRuntime.availableProcessors() + 1
+      val items         = (1 to numPartitions * 2).map(id => InputRow(id, Array(id.toFloat, 1f))).toDF()
+      val similarity    = hnsw.copy(ParamMap.empty).setNumPartitions(numPartitions)
+
+      val fitting = new Thread(() =>
+        try similarity.fit(items).dispose()
+        catch { case _: InterruptedException => () }
+      )
+      fitting.start()
+
+      eventually(timeout(Span(60, Seconds))) {
+        val statusTracker = spark.sparkContext.statusTracker
+        val runningTasks  = statusTracker.getActiveStageIds().flatMap(statusTracker.getStageInfo).map(_.numActiveTasks)
+        runningTasks.sum should be(numPartitions - 1)
+      }
+      Thread.sleep(2000)
+
+      fitting.interrupt()
+      fitting.join(60000)
+
+      eventually(timeout(Span(60, Seconds)))(activeJobs() shouldBe empty)
     }
 
     "index and query dense vectors" in {
@@ -226,6 +293,194 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
             Seq(Neighbor(1000000, 0.0f), Neighbor(3000000, 0.06521261f), Neighbor(2000000, 0.11621308f))
           )
         }
+      }
+    }
+
+    "not duplicate items that are already in the initial model" in {
+      val items          = (1 to 20).map(id => InputRow(id, Array(id.toFloat, 1f))).toDF()
+      val reorderedItems = (20 to 1 by -1).map(id => InputRow(id, Array(id.toFloat, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        withDisposableResource(hnsw.copy(ParamMap.empty).setInitialModelPath(path).fit(reorderedItems)) { model =>
+          model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(20)
+        }
+      }
+    }
+
+    "reject a refit with a partition column when the initial model was partitioned by identifier" in {
+      val items = Seq(InputRow(1, Array(1f, 1f)), InputRow(2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val newItems = Seq(PrePartitionedInputRow(0, 3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(path).setPartitionCol("partition")
+
+        the[IllegalArgumentException] thrownBy refit.fit(newItems) should have message
+        "The initial model was partitioned by identifier, so partitionCol must not be set."
+      }
+    }
+
+    "reject a refit without a partition column when the initial model was partitioned by column" in {
+      val items = Seq(PrePartitionedInputRow(0, 1, Array(1f, 1f)), PrePartitionedInputRow(1, 2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val newItems = Seq(InputRow(3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(path)
+
+        the[IllegalArgumentException] thrownBy refit.fit(newItems) should have message
+        "The initial model was partitioned by a partition column, so partitionCol must be set."
+      }
+    }
+
+    "refit a model partitioned by column with a partition column" in {
+      val items = Seq(PrePartitionedInputRow(0, 1, Array(1f, 1f)), PrePartitionedInputRow(1, 2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val reloadedPath = new File(folder, "reloaded").getCanonicalPath
+
+        withDisposableResource(HnswSimilarityModel.load(path)) { model =>
+          model.write.overwrite().save(reloadedPath)
+        }
+
+        an[IllegalArgumentException] should be thrownBy hnsw
+          .copy(ParamMap.empty)
+          .setInitialModelPath(reloadedPath)
+          .fit(Seq(InputRow(3, Array(3f, 1f))).toDF())
+
+        val newItems = Seq(PrePartitionedInputRow(1, 3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(reloadedPath).setPartitionCol("partition")
+
+        withDisposableResource(refit.fit(newItems)) { model =>
+          model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sorted should be(Array(1, 2))
+        }
+      }
+    }
+
+    "refit a model whose metadata does not record how it was partitioned" in {
+      val items = Seq(InputRow(1, Array(1f, 1f)), InputRow(2, Array(2f, 1f))).toDF()
+
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(items)) { model =>
+          model.write.overwrite().save(path)
+        }
+
+        val metadataFile = Paths.get(path, "metadata", "part-00000")
+        val metadata     = new String(Files.readAllBytes(metadataFile), StandardCharsets.UTF_8)
+        val legacy       = metadata.replace(",\"partitionedByColumn\":false", "")
+        legacy should not be metadata
+        Files.write(metadataFile, legacy.getBytes(StandardCharsets.UTF_8))
+        Files.deleteIfExists(Paths.get(path, "metadata", ".part-00000.crc"))
+
+        val newItems = Seq(PrePartitionedInputRow(0, 3, Array(3f, 1f))).toDF()
+        val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(path).setPartitionCol("partition")
+
+        withDisposableResource(refit.fit(newItems)) { model =>
+          model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(3)
+        }
+      }
+    }
+
+    "replace the vector of an item that is already in the initial model" in {
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        val items = Seq(InputRow(1, Array(1f, 0f)), InputRow(2, Array(0.7f, 0.7f))).toDF()
+        withDisposableResource(hnsw.fit(items))(_.write.overwrite().save(path))
+
+        val refit = hnsw.copy(ParamMap.empty).setInitialModelPath(path)
+        withDisposableResource(refit.fit(Seq(InputRow(1, Array(0f, 1f))).toDF())) { model =>
+          val query  = Seq(InputRow(9, Array(0f, 1f))).toDF()
+          val result = model.transform(query).as[OutputRow[Int, Array[Float], Float]].head()
+
+          result.neighbors.map(_.neighbor) should be(Seq(1, 2))
+          result.neighbors.head.distance should be(0f +- 1e-6f)
+        }
+      }
+    }
+
+    "reject updating an item in an initial model that cannot update items" in {
+      withTempFolder { folder =>
+        val path       = new File(folder, "model").getCanonicalPath
+        val similarity = hnsw.copy(ParamMap.empty).setNumPartitions(1)
+
+        withDisposableResource(similarity.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
+
+        val legacyIndex = HnswIndex[Int, Array[Float], IntFloatArrayIndexItem, Float](
+          dimensions = 2,
+          distanceFunction = floatArrayDistanceFunction("cosine"),
+          maxItemCount = 1,
+          removeEnabled = false,
+          itemIdSerializer = IntSerializer,
+          itemSerializer = IntFloatArrayIndexItemSerializer
+        )
+        legacyIndex.add(IntFloatArrayIndexItem(1, Array(1f, 0f)))
+        val out = Files.newOutputStream(Paths.get(path, "indices", "0"))
+        try legacyIndex.save(out)
+        finally out.close()
+        Files.deleteIfExists(Paths.get(path, "indices", ".0.crc"))
+
+        val refit = similarity.copy(ParamMap.empty).setInitialModelPath(path)
+
+        val exception = intercept[Exception](refit.fit(Seq(InputRow(1, Array(0f, 1f))).toDF()))
+        exception.getMessage should include("cannot update items")
+      }
+    }
+
+    "reject a refit that sets a different m or distance function" in {
+      withTempFolder { folder =>
+        val path = new File(folder, "model").getCanonicalPath
+
+        withDisposableResource(hnsw.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
+
+        val newItems = Seq(InputRow(2, Array(0f, 1f))).toDF()
+
+        val differentM = intercept[Exception] {
+          hnsw.copy(ParamMap.empty).setInitialModelPath(path).setM(32).fit(newItems)
+        }
+        differentM.getMessage should include("so m cannot be set to 32")
+
+        val differentDistanceFunction = intercept[IllegalArgumentException] {
+          hnsw.copy(ParamMap.empty).setInitialModelPath(path).setDistanceFunction("euclidean").fit(newItems)
+        }
+        differentDistanceFunction.getMessage should include("so distanceFunction cannot be set to euclidean")
+      }
+    }
+
+    "reject a query with a different number of dimensions than the index" in {
+      val items = Seq(InputRow(1, Array(1f, 0f, 0f)), InputRow(2, Array(0f, 1f, 0f))).toDF()
+
+      withDisposableResource(hnsw.fit(items)) { model =>
+        val query = Seq(InputRow(9, Array(1f, 0f))).toDF()
+
+        val exception = intercept[Exception](model.transform(query).collect())
+        exception.getMessage should include(
+          "Query vector has 2 dimensions but the index holds vectors with 3 dimensions."
+        )
       }
     }
 

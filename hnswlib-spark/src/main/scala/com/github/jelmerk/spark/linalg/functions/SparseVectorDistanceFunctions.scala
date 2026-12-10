@@ -16,11 +16,9 @@ object SparseVectorDistanceFunctions {
     *   Cosine distance between u and v.
     */
   def cosineDistance(u: SparseVector, v: SparseVector): Double = {
-    val denom = norm(u) * norm(v)
-    val dot   = innerProduct(u, v)
+    val distance = 1 - innerProduct(u, v) / (norm(u) * norm(v))
 
-    if (denom < 1e-10) 1d
-    else 1 - dot / denom
+    if (distance.isNaN) 1d else distance
   }
 
   /** Calculates the inner product.
@@ -95,7 +93,7 @@ object SparseVectorDistanceFunctions {
       j += 1
     }
 
-    sumn / sump
+    if (sumn == 0) 0d else sumn / sump
   }
 
   /** Calculates the canberra distance.
@@ -122,22 +120,33 @@ object SparseVectorDistanceFunctions {
 
     while (i < uIndices.length && j < vIndices.length) {
       if (uIndices(i) < vIndices(j)) {
-        distance += 1
+        if (uValues(i) != 0) distance += 1
         i += 1
       } else if (uIndices(i) > vIndices(j)) {
-        distance += 1
+        if (vValues(j) != 0) distance += 1
         j += 1
       } else {
-        distance += abs(uValues(i) - vValues(j)) / (abs(uValues(i)) + abs(vValues(j)))
+        val denominator = abs(uValues(i)) + abs(vValues(j))
+        if (denominator != 0) distance += abs(uValues(i) - vValues(j)) / denominator
         i += 1
         j += 1
       }
     }
 
-    distance + (uIndices.length - i) + (vIndices.length - j)
+    while (i < uIndices.length) {
+      if (uValues(i) != 0) distance += 1
+      i += 1
+    }
+
+    while (j < vIndices.length) {
+      if (vValues(j) != 0) distance += 1
+      j += 1
+    }
+
+    distance
   }
 
-  /** Calculates the correlation distance.
+  /** Calculates the correlation distance. A constant vector has distance 1 to every vector.
     *
     * @param u
     *   Left vector.
@@ -168,13 +177,14 @@ object SparseVectorDistanceFunctions {
     var j = 0
 
     val absXSquared = abs(pow(x, 2))
+    val absYSquared = abs(pow(y, 2))
 
     while (i < uIndices.length && j < vIndices.length) {
       if (uIndices(i) < vIndices(j)) {
         num += (uValues(i) + x) * y
 
         den1 += abs(pow(uValues(i) + x, 2))
-        den2 += absXSquared
+        den2 += absYSquared
         left -= 1
 
         i += 1
@@ -182,14 +192,14 @@ object SparseVectorDistanceFunctions {
         num += x * (vValues(j) + y)
 
         den1 += absXSquared
-        den2 += abs(pow(vValues(j) + x, 2))
+        den2 += abs(pow(vValues(j) + y, 2))
         left -= 1
         j += 1
       } else {
         num += (uValues(i) + x) * (vValues(j) + y)
 
         den1 += abs(pow(uValues(i) + x, 2))
-        den2 += abs(pow(vValues(j) + x, 2))
+        den2 += abs(pow(vValues(j) + y, 2))
         left -= 1
 
         i += 1
@@ -201,7 +211,7 @@ object SparseVectorDistanceFunctions {
       num += (uValues(i) + x) * y
 
       den1 += abs(pow(uValues(i) + x, 2))
-      den2 += absXSquared
+      den2 += absYSquared
       left -= 1
 
       i += 1
@@ -211,16 +221,19 @@ object SparseVectorDistanceFunctions {
       num += x * (vValues(j) + y)
 
       den1 += absXSquared
-      den2 += abs(pow(vValues(j) + x, 2))
+      den2 += abs(pow(vValues(j) + y, 2))
+      left -= 1
 
       j += 1
     }
 
     num += (x * y) * left
     den1 += absXSquared * left
-    den2 += absXSquared * left
+    den2 += absYSquared * left
 
-    1 - (num / (sqrt(den1) * sqrt(den2)))
+    val distance = 1 - (num / (sqrt(den1) * sqrt(den2)))
+
+    if (distance.isNaN) 1d else distance
   }
 
   /** Calculates the euclidean distance.

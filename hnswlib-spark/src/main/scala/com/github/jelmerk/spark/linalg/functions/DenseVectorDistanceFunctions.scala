@@ -15,7 +15,8 @@ object DenseVectorDistanceFunctions {
     * @return
     *   Cosine distance between u and v.
     */
-  def cosineDistance(u: DenseVector, v: DenseVector): Double = doubleCosineDistance(u.values, v.values)
+  def cosineDistance(u: DenseVector, v: DenseVector): Double =
+    DoubleArrayDistanceFunctions.cosineDistance(u.values, v.values)
 
   /** Calculates the inner product.
     *
@@ -39,7 +40,9 @@ object DenseVectorDistanceFunctions {
     * @return
     *   Bray Curtis distance between u and v.
     */
-  def brayCurtisDistance(u: DenseVector, v: DenseVector): Double = doubleBrayCurtisDistance(u.values, v.values)
+  def brayCurtisDistance(u: DenseVector, v: DenseVector): Double =
+    if (isZero(u.values) && isZero(v.values)) 0d
+    else doubleBrayCurtisDistance(u.values, v.values)
 
   /** Calculates the canberra distance.
     *
@@ -53,7 +56,7 @@ object DenseVectorDistanceFunctions {
     */
   def canberraDistance(u: DenseVector, v: DenseVector): Double = doubleCanberraDistance(u.values, v.values)
 
-  /** Calculates the correlation distance.
+  /** Calculates the correlation distance. A constant vector has distance 1 to every vector.
     *
     * @param u
     *   Left vector.
@@ -63,7 +66,8 @@ object DenseVectorDistanceFunctions {
     * @return
     *   Correlation distance between u and v.
     */
-  def correlationDistance(u: DenseVector, v: DenseVector): Double = doubleCorrelationDistance(u.values, v.values)
+  def correlationDistance(u: DenseVector, v: DenseVector): Double =
+    DoubleArrayDistanceFunctions.correlationDistance(u.values, v.values)
 
   /** Calculates the euclidean distance.
     *
@@ -88,5 +92,8 @@ object DenseVectorDistanceFunctions {
     *   Manhattan distance between u and v.
     */
   def manhattanDistance(u: DenseVector, v: DenseVector): Double = doubleManhattanDistance(u.values, v.values)
+
+  @SuppressWarnings(Array("ComparingFloatingPointTypes"))
+  private def isZero(values: Array[Double]): Boolean = values.forall(_ == 0d)
 
 }

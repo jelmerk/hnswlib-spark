@@ -1,4 +1,4 @@
-from pkg_resources import get_distribution
+from importlib.metadata import version as _distribution_version
 
 
 def version():
@@ -9,4 +9,4 @@ def version():
     str
         The current Hnswlib version.
     """
-    return get_distribution("hnswlib-spark").version
+    return _distribution_version("hnswlib-spark")

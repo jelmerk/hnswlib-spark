@@ -4,7 +4,7 @@ from pathlib import Path
 from pyspark_hnsw.knn import HnswSimilarityModel, HnswSimilarity
 from pyspark.ml.linalg import Vectors
 from pyspark.sql import functions as F
-from pyspark.sql import SparkSession
+from pyspark.sql import DataFrame, SparkSession
 
 @pytest.fixture
 def hnsw() -> HnswSimilarity:
@@ -49,7 +49,8 @@ def test_hnsw_partition_summaries(spark: SparkSession, hnsw: HnswSimilarity) -> 
     try:
         df = model.partitionSummaries()
 
-        assert df.count() == 1
+        assert isinstance(df, DataFrame)
+        assert [row.size for row in df.collect()] == [3]
     finally:
         model.dispose()
 
@@ -104,3 +105,52 @@ def test_hnsw_append_to_existing_model(spark: SparkSession, hnsw: HnswSimilarity
         assert result.count() == 3
     finally:
         new_model.dispose()
+
+def test_hnsw_defaults() -> None:
+    hnsw = HnswSimilarity()
+
+    assert hnsw.getK() == 5
+    assert hnsw.getIdentifierCol() == 'id'
+    assert hnsw.getDistanceFunction() == 'cosine'
+    assert hnsw.getNumReplicas() == 0
+    assert hnsw.getM() == 16
+    assert hnsw.getEf() == 10
+    assert hnsw.getEfConstruction() == 200
+    assert not hnsw.isDefined(hnsw.numPartitions)
+
+def test_hnsw_ignores_params_passed_as_none(spark: SparkSession) -> None:
+    items = spark.createDataFrame([
+        [1, Vectors.dense([0.2, 0.9])],
+        [2, Vectors.dense([0.2, 1.0])],
+    ], ['row_id', 'features'])
+
+    hnsw = HnswSimilarity(
+        identifierCol='row_id',
+        numPartitions=1,
+        numThreads=1,
+        partitionCol=None,
+        initialModelPath=None,
+    )
+
+    assert not hnsw.isSet(hnsw.partitionCol)
+
+    model = hnsw.fit(items)
+    try:
+        assert model.getK() == 5
+        assert model.transform(items).count() == 2
+    finally:
+        model.dispose()
+
+def test_hnsw_load(spark: SparkSession, hnsw: HnswSimilarity, tmp_path: Path) -> None:
+    hnsw.write().overwrite().save((tmp_path / 'estimator').as_posix())
+    assert HnswSimilarity.load((tmp_path / 'estimator').as_posix()).getM() == 32
+
+    items = spark.createDataFrame([[1, Vectors.dense([0.2, 0.9])]], ['row_id', 'features'])
+
+    model = hnsw.fit(items)
+    try:
+        model.write().overwrite().save((tmp_path / 'model').as_posix())
+    finally:
+        model.dispose()
+
+    HnswSimilarityModel.load((tmp_path / 'model').as_posix()).dispose()

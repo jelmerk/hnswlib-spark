@@ -1,15 +1,18 @@
 package com.github.jelmerk.index
 
 import java.net.InetSocketAddress
-import java.util.concurrent.{Executors, LinkedBlockingQueue}
+import java.util.concurrent.{Executors, LinkedBlockingQueue, TimeUnit}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.collection.{mutable, Seq}
 import scala.concurrent.{Await, Future}
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.duration.Duration
-import scala.util.Random
+import scala.concurrent.duration._
+import scala.util.{Random, Try}
+import scala.util.control.NonFatal
 
+import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.auth.grpc.BearerTokenAuth
 import com.github.jelmerk.registration.PartitionAndReplica
 import com.github.jelmerk.spark.knn.Codec
 import io.grpc.ManagedChannel
@@ -23,7 +26,10 @@ class IndexClient[TId, TVector, TDistance](
     indexAddresses: Map[PartitionAndReplica, InetSocketAddress],
     vectorConverter: (String, Row) => Vector,
     idCodec: Codec[TId, Id],
-    distanceCodec: Codec[TDistance, Distance]
+    distanceCodec: Codec[TDistance, Distance],
+    token: BearerToken,
+    keepAliveTime: FiniteDuration = 30.seconds,
+    keepAliveTimeout: FiniteDuration = 20.seconds
 )(implicit distanceOrdering: Ordering[TDistance]) {
 
   private val random = new Random()
@@ -35,9 +41,11 @@ class IndexClient[TId, TVector, TDistance](
     val channel = NettyChannelBuilder
       .forAddress(address)
       .usePlaintext
+      .keepAliveTime(keepAliveTime.toMillis, TimeUnit.MILLISECONDS)
+      .keepAliveTimeout(keepAliveTimeout.toMillis, TimeUnit.MILLISECONDS)
       .build()
 
-    (channel, (key, IndexServiceGrpc.stub(channel)))
+    (channel, (key, IndexServiceGrpc.stub(channel).withCallCredentials(BearerTokenAuth.credentials(token))))
   }.unzip
 
   private val partitionClients: IndexedSeq[IndexedSeq[IndexServiceGrpc.IndexServiceStub]] = grpcClients
@@ -56,10 +64,10 @@ class IndexClient[TId, TVector, TDistance](
       k: Int
   ): Iterator[Row] = {
 
-    val queries = batch.map { row =>
-      val partitions = queryPartitionsColumn.map(row.getAs[Seq[Int]])
-      val vector     = vectorConverter(vectorColumn, row)
-      (partitions, vector)
+    val partitionsPerQuery = batch.map(row => queryPartitionsColumn.map(queryPartitions(_, row)))
+
+    val queries = partitionsPerQuery.zip(batch).map { case (partitions, row) =>
+      partitions -> vectorConverter(vectorColumn, row)
     }
 
     // pick a random replica for every partition
@@ -69,11 +77,11 @@ class IndexClient[TId, TVector, TDistance](
       val responseStreamObserver = new StreamObserverAdapter[SearchResponse]()
       val requestStreamObserver  = client.search(responseStreamObserver)
 
-      (requestStreamObserver, responseStreamObserver: Iterator[SearchResponse])
+      (requestStreamObserver, responseStreamObserver)
     }.unzip
 
     threadPool.submit(new Runnable {
-      override def run(): Unit = {
+      override def run(): Unit = try {
         val queriesIterator = queries.iterator
 
         for {
@@ -89,15 +97,31 @@ class IndexClient[TId, TVector, TDistance](
             observer.onCompleted()
           }
         }
+      } catch {
+        case NonFatal(t) =>
+          requestObservers.foreach(observer => Try(observer.onError(t)))
+          responseIterators.foreach(_.onError(t))
       }
     })
 
-    val expectations = batch.map { row =>
-      val partitions = queryPartitionsColumn.map(row.getAs[Seq[Int]])
-      partitions -> row
-    }.iterator
+    new ResultsIterator(partitionsPerQuery.iterator.zip(batch.iterator), responseIterators, k)
+  }
 
-    new ResultsIterator(expectations, responseIterators, k)
+  private def queryPartitions(column: String, row: Row): Seq[Int] = {
+    val partitions = row.getAs[Seq[Int]](column)
+
+    if (partitions == null) {
+      throw new IllegalArgumentException(s"Query partitions column $column is null.")
+    }
+
+    partitions.find(partition => partition < 0 || partition >= partitionClients.size).foreach { partition =>
+      throw new IllegalArgumentException(
+        s"Query partition $partition in column $column is out of range, " +
+          s"it must be between 0 and ${partitionClients.size - 1}."
+      )
+    }
+
+    partitions
   }
 
   def saveIndex(path: String): Unit = {
@@ -151,6 +175,7 @@ class IndexClient[TId, TVector, TDistance](
     }
 
     override def onCompleted(): Unit = {
+      queue.add(Left(new IllegalStateException("Search stream completed before all results were received.")))
       done.set(true)
     }
 
@@ -168,7 +193,7 @@ class IndexClient[TId, TVector, TDistance](
 
   private class ResultsIterator(
       iterator: Iterator[(Option[Seq[Int]], Row)],
-      partitionIterators: IndexedSeq[Iterator[SearchResponse]],
+      partitionIterators: IndexedSeq[StreamObserverAdapter[SearchResponse]],
       k: Int
   ) extends Iterator[Row] {
 
@@ -178,7 +203,7 @@ class IndexClient[TId, TVector, TDistance](
       val (partitions, row) = iterator.next()
 
       val responses = partitions match {
-        case Some(parts) => parts.map(partitionIterators.apply).map(_.next())
+        case Some(parts) => parts.distinct.map(partitionIterators.apply).map(_.next())
         case _           => partitionIterators.map(_.next())
       }
 
@@ -206,7 +231,8 @@ class IndexClient[TId, TVector, TDistance](
   }
 
   private def topK(allResults: Seq[(TId, TDistance)], k: Int): Seq[(TId, TDistance)] = {
-    val pq = mutable.PriorityQueue[(TId, TDistance)]()(distanceOrdering.on[(TId, TDistance)](_._2).reverse)
+    val byDistance = distanceOrdering.on[(TId, TDistance)](_._2)
+    val pq         = mutable.PriorityQueue[(TId, TDistance)]()(byDistance)
     allResults.foreach { case (id, distance) =>
       if (pq.size < k) pq.enqueue((id, distance))
       else
@@ -217,7 +243,7 @@ class IndexClient[TId, TVector, TDistance](
           }
         }
     }
-    pq.dequeueAll
+    pq.toList.sorted(byDistance)
   }
 }
 
@@ -228,7 +254,10 @@ class IndexClientFactory[TId, TVector, TDistance](
 )(implicit distanceOrdering: Ordering[TDistance])
     extends Serializable {
 
-  def create(servers: Map[PartitionAndReplica, InetSocketAddress]): IndexClient[TId, TVector, TDistance] =
-    new IndexClient(servers, vectorConverter, idCodec, distanceCodec)
+  def create(
+      servers: Map[PartitionAndReplica, InetSocketAddress],
+      token: BearerToken
+  ): IndexClient[TId, TVector, TDistance] =
+    new IndexClient(servers, vectorConverter, idCodec, distanceCodec, token)
 
 }

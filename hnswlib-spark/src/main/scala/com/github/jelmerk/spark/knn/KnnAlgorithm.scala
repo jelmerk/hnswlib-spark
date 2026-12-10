@@ -4,13 +4,14 @@ import java.io.InputStream
 import java.net.{InetAddress, InetSocketAddress}
 import java.nio.charset.StandardCharsets
 
-import scala.concurrent.{Await, ExecutionContext, Future}
+import scala.concurrent.{Await, Future}
 import scala.concurrent.duration.Duration
 import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
-import scala.util.Failure
+import scala.util.{Failure, Success}
 
+import com.github.jelmerk.auth.BearerToken
 import com.github.jelmerk.hnswlib.scala._
 import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.index.IndexServerFactory
@@ -19,7 +20,7 @@ import com.github.jelmerk.registration.RegistrationClient
 import com.github.jelmerk.spark.Disposable
 import com.github.jelmerk.spark.util.SerializableConfiguration
 import org.apache.hadoop.fs.Path
-import org.apache.spark.{Partitioner, SparkEnv, TaskContext}
+import org.apache.spark.{HashPartitioner, Partitioner, SparkContext, SparkEnv, TaskContext}
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.{Estimator, Model}
 import org.apache.spark.ml.linalg.SQLDataTypes.VectorType
@@ -53,7 +54,9 @@ private final case class ModelParameters(
     featuresCol: String,
     predictionCol: String,
     k: Int,
-    queryPartitionsCol: Option[String]
+    queryPartitionsCol: Option[String],
+    partitionedByColumn: Option[Boolean],
+    distanceFunction: Option[String]
 )
 
 private[knn] trait IndexType {
@@ -172,8 +175,8 @@ private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
     *   map of index servers
     * @param clientFactory
     *   builds index clients
-    * @param jobGroup
-    *   jobGroup that holds the indices
+    * @param servingJob
+    *   the job that serves the indices
     * @tparam TId
     *   type of the index item identifier
     * @tparam TVector
@@ -199,7 +202,7 @@ private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
       sparkSession: SparkSession,
       indices: Map[PartitionAndReplica, InetSocketAddress],
       clientFactory: IndexClientFactory[TId, TVector, TDistance],
-      jobGroup: String
+      servingJob: ServingJob
   ): TModel
 }
 
@@ -370,10 +373,11 @@ private[knn] class KnnModelWriter[
   import KnnModelWriter._
 
   override protected def saveImpl(path: String): Unit = {
+    instance.assertServing()
 
     val indicesPath = new Path(path, "indices").toString
 
-    val client = instance.clientFactory.create(instance.indexAddresses)
+    val client = instance.clientFactory.create(instance.indexAddresses, instance.servingJob.token)
     try {
       client.saveIndex(indicesPath)
     } finally {
@@ -394,7 +398,9 @@ private[knn] class KnnModelWriter[
         featuresCol = instance.getFeaturesCol,
         predictionCol = instance.getPredictionCol,
         k = instance.getK,
-        queryPartitionsCol = Option(instance.queryPartitionsCol).filter(instance.isSet).map(instance.getOrDefault)
+        queryPartitionsCol = Option(instance.queryPartitionsCol).filter(instance.isSet).map(instance.getOrDefault),
+        partitionedByColumn = instance.get(instance.partitionedByColumn),
+        distanceFunction = instance.get(instance.distanceFunction)
       )
     )
 
@@ -507,8 +513,8 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       }
       .withResources(profile)
 
-    val jobGroup = metadata.uid + "_" + System.nanoTime()
-    val servers  = serve(jobGroup, indexRdd, metadata.numReplicas)
+    val jobGroup              = metadata.uid + "_" + System.nanoTime()
+    val (servers, servingJob) = serve(jobGroup, indexRdd, metadata.numReplicas)
 
     val model = createModel(
       metadata.uid,
@@ -518,10 +524,13 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       sparkSession,
       servers,
       clientFactory,
-      jobGroup
+      servingJob
     )
 
     val params = metadata.paramMap
+
+    params.partitionedByColumn.foreach(model.setPartitionedByColumn)
+    params.distanceFunction.foreach(model.setDistanceFunction)
 
     params.queryPartitionsCol
       .fold(model)(model.setQueryPartitionsCol)
@@ -544,9 +553,28 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
 
   private[knn] val sparkSession: SparkSession
 
-  private[knn] def jobGroup: String
+  private[knn] def servingJob: ServingJob
 
-  @volatile private[knn] var disposed: Boolean = false
+  /** Param for whether the index items were partitioned by a partition column (true) or by identifier (false). Unset
+    * when a loaded model does not record it.
+    *
+    * @group param
+    */
+  final val partitionedByColumn = new BooleanParam(
+    this,
+    "partitionedByColumn",
+    "whether the index items were partitioned by a partition column (true) or by identifier (false)"
+  )
+
+  private[knn] def setPartitionedByColumn(value: Boolean): this.type = set(partitionedByColumn, value)
+
+  /** Param for the distance function the index was built with. Unset when a loaded model does not record it.
+    *
+    * @group param
+    */
+  final val distanceFunction = new Param[String](this, "distanceFunction", "distance function the index was built with")
+
+  private[knn] def setDistanceFunction(value: String): this.type = set(distanceFunction, value)
 
   /** @group setParam */
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
@@ -560,17 +588,57 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   /** @group setParam */
   def setK(value: Int): this.type = set(k, value)
 
-  def isDisposed: Boolean = disposed
+  def isDisposed: Boolean = servingJob.isDisposed
 
   def partitionSummaries(): DataFrame
 
-  /** Disposes of the spark resources associated with this model. Afterward it can no longer be used */
-  override def dispose(): Unit = {
-    sparkSession.sparkContext.cancelJobGroup(jobGroup)
+  private[knn] def assertServing(): Unit = {
+    if (isDisposed) {
+      throw new IllegalStateException("Model is disposed.")
+    }
 
-    disposed = true
+    servingJob.job.value.foreach {
+      case Failure(e) =>
+        throw new IllegalStateException(
+          s"Index servers for this model stopped: ${e.getMessage}. Refit or reload the model.",
+          e
+        )
+      case Success(_) =>
+        throw new IllegalStateException("Index servers for this model stopped. Refit or reload the model.")
+    }
   }
 
+  /** Disposes of the spark resources associated with this model and its copies. Afterward none of them can be used */
+  override def dispose(): Unit = servingJob.dispose()
+
+}
+
+/** The Spark job that serves the indices of a model, shared by the model and its copies.
+  *
+  * @param sparkContext
+  *   the spark context the job runs in
+  * @param jobGroup
+  *   job group of the job
+  * @param job
+  *   the running job
+  * @param token
+  *   token that authenticates calls to the index servers
+  */
+private[knn] final class ServingJob(
+    sparkContext: SparkContext,
+    val jobGroup: String,
+    val job: Future[_],
+    val token: BearerToken
+) {
+
+  @volatile private var disposed = false
+
+  def isDisposed: Boolean = disposed
+
+  def dispose(): Unit = {
+    sparkContext.cancelJobGroup(jobGroup)
+    disposed = true
+  }
 }
 
 /** Contains the core knn search logic
@@ -615,13 +683,12 @@ private[knn] trait KnnModelOps[
   protected def loadIndex(in: InputStream): TIndex
 
   override def transform(dataset: Dataset[_]): DataFrame = {
-    if (isDisposed) {
-      throw new IllegalStateException("Model is disposed.")
-    }
+    assertServing()
 
     val spark              = dataset.sparkSession
     val localIndexAddr     = indexAddresses
     val localClientFactory = clientFactory
+    val token              = servingJob.token
     val k                  = getK
     val featuresCol        = getFeaturesCol
     val partitionsColOpt   = if (isDefined(queryPartitionsCol)) Some(getQueryPartitionsCol) else None
@@ -632,15 +699,18 @@ private[knn] trait KnnModelOps[
       .toDF()
       .rdd
       .mapPartitions { it =>
-        new QueryIterator(
+        val queryIterator = new QueryIterator(
           localIndexAddr,
           localClientFactory,
+          token,
           it,
           batchSize = 1000,
           k,
           featuresCol,
           partitionsColOpt
         )
+        TaskContext.get().addTaskCompletionListener[Unit](_ => queryIterator.close())
+        queryIterator
       }
     spark.createDataFrame(rowRdd, outputSchema)
   }
@@ -650,7 +720,9 @@ private[knn] trait KnnModelOps[
 
     import sparkSession.implicits._
 
-    val client    = clientFactory.create(indexAddresses)
+    assertServing()
+
+    val client    = clientFactory.create(indexAddresses, servingJob.token)
     val summaries =
       try {
         client.partitionSummaries()
@@ -661,6 +733,20 @@ private[knn] trait KnnModelOps[
   }
 
   override def transformSchema(schema: StructType): StructType = {
+    val expectedVectorType = typeDescription[TVector]
+    val actualVectorType   = schema(getFeaturesCol).dataType match {
+      case ArrayType(FloatType, _)  => "float_array"
+      case ArrayType(DoubleType, _) => "double_array"
+      case VectorType               => "vector"
+      case other                    => other.simpleString
+    }
+
+    if (actualVectorType != expectedVectorType) {
+      throw new IllegalArgumentException(
+        s"Column $getFeaturesCol is of type $actualVectorType but the index holds vectors of type $expectedVectorType."
+      )
+    }
+
     val idDataType = ScalaReflection.encoderFor[TId].dataType
     validateAndTransformSchema(schema, idDataType)
   }
@@ -748,7 +834,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
         )
     }
 
-    copyValues(model)
+    copyValues(model).setPartitionedByColumn(isDefined(partitionCol)).setDistanceFunction(getDistanceFunction)
   }
 
   override def transformSchema(schema: StructType): StructType =
@@ -790,6 +876,27 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       assert(metadata.numPartitions == getNumPartitions, "Number of partitions of initial model does not match")
       assert(metadata.identifierType == typeDescription[TId], "Identifier type of initial model does not match")
       assert(metadata.vectorType == typeDescription[TVector], "Vector type of initial model does not match")
+
+      metadata.paramMap.partitionedByColumn.foreach { initialPartitionedByColumn =>
+        if (initialPartitionedByColumn && !isDefined(partitionCol)) {
+          throw new IllegalArgumentException(
+            "The initial model was partitioned by a partition column, so partitionCol must be set."
+          )
+        }
+        if (!initialPartitionedByColumn && isDefined(partitionCol)) {
+          throw new IllegalArgumentException(
+            "The initial model was partitioned by identifier, so partitionCol must not be set."
+          )
+        }
+      }
+
+      metadata.paramMap.distanceFunction
+        .filter(initial => isSet(distanceFunction) && initial != getDistanceFunction)
+        .foreach { initial =>
+          throw new IllegalArgumentException(
+            s"The initial model uses distance function $initial, so distanceFunction cannot be set to $getDistanceFunction."
+          )
+        }
     }
 
     val serializableConfiguration = new SerializableConfiguration(sparkContext.hadoopConfiguration)
@@ -820,6 +927,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
           val index = existingIndexOption
             .filter(_.nonEmpty)
+            .map(prepareInitialIndex[TId, TVector, TItem, TDistance](_, items))
             .getOrElse(
               items.headOption.fold(emptyIndex[TId, TVector, TItem, TDistance]) { item =>
                 createIndex[TId, TVector, TItem, TDistance](
@@ -849,7 +957,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
     val jobGroup = uid + "_" + System.nanoTime()
 
-    val registrations = serve[TId, TVector, TItem, TDistance](jobGroup, indexRdd, getNumReplicas)
+    val (registrations, servingJob) = serve[TId, TVector, TItem, TDistance](jobGroup, indexRdd, getNumReplicas)
 
     logInfo("All index replicas have successfully registered.")
 
@@ -860,18 +968,35 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       }
 
     createModel[TId, TVector, TItem, TDistance](
-      jobGroup,
+      uid,
       getNumPartitions,
       getNumReplicas,
       getNumThreads,
       sc,
       registrations,
       indexClientFactory,
-      jobGroup
+      servingJob
     )
   }
 
-  private def partitionIndexDataset[TItem <: Product: ClassTag: TypeTag](dataset: Dataset[_]): RDD[TItem] = {
+  /** Prepares an index loaded from the initial model for adding items to it.
+    *
+    * @param index
+    *   the index loaded from the initial model
+    * @param items
+    *   the items that will be added to the index
+    * @return
+    *   the index to add the items to
+    */
+  @annotation.nowarn("cat=unused-params")
+  protected def prepareInitialIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](
+      index: TIndex[TId, TVector, TItem, TDistance],
+      items: Seq[TItem]
+  ): TIndex[TId, TVector, TItem, TDistance] = index
+
+  private def partitionIndexDataset[TItem <: Item[_, _] with Product: ClassTag: TypeTag](
+      dataset: Dataset[_]
+  ): RDD[TItem] = {
     import dataset.sparkSession.implicits._
     // read the id and vector from the input dataset, repartition them over numPartitions amount of partitions.
     // if the data is pre-partitioned by the user repartition the input data by the user defined partition key, use a
@@ -892,7 +1017,9 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
         .select(col(getIdentifierCol).as("id"), col(getFeaturesCol).as("vector"))
         .as[TItem]
         .rdd
-        .repartition(getNumPartitions)
+        .keyBy(_.id)
+        .partitionBy(new HashPartitioner(getNumPartitions))
+        .values
   }
 
 }
@@ -904,8 +1031,12 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
   */
 private[knn] class PartitionIdPartitioner(override val numPartitions: Int) extends Partitioner {
   override def getPartition(key: Any): Int = key match {
-    case k: Int => k
-    case _      => throw new IllegalArgumentException("Partition key is not an integer.")
+    case k: Int if k >= 0 && k < numPartitions => k
+    case k: Int                                =>
+      throw new IllegalArgumentException(
+        s"Partition $k is out of range, it must be between 0 and ${numPartitions - 1}."
+      )
+    case _ => throw new IllegalArgumentException("Partition key is not an integer.")
   }
 }
 
@@ -930,7 +1061,7 @@ private[knn] trait ModelLogging extends Logging {
   protected def logInfo(partition: Int, message: String): Unit = logInfo(f"partition $partition%04d: $message")
 
   protected def logInfo(partition: Int, replica: Int, message: String): Unit = logInfo(
-    f"partition $replica%04d replica $partition%04d: $message"
+    f"partition $partition%04d replica $replica%04d: $message"
   )
 }
 
@@ -957,7 +1088,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
     * @param indexServerFactory
     *   A factory for creating index servers, provided implicitly.
     * @return
-    *   A map of partition and replica identifiers to their corresponding server addresses.
+    *   A map of partition and replica identifiers to their corresponding server addresses, and the job that serves the
+    *   indices.
     */
   protected def serve[
       TId: ClassTag,
@@ -970,7 +1102,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       numReplicas: Int
   )(implicit
       indexServerFactory: IndexServerFactory[TId, TVector, TItem, TDistance]
-  ): Map[PartitionAndReplica, InetSocketAddress] = {
+  ): (Map[PartitionAndReplica, InetSocketAddress], ServingJob) = {
 
     val numPartitions = indexRdd.partitions.length
 
@@ -985,8 +1117,9 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       if (numReplicas > 0) keyedIndexRdd.partitionBy(new PartitionReplicaIdPartitioner(numPartitions, numReplicas))
       else keyedIndexRdd
 
+    val token         = BearerToken.generate()
     val driverHost    = sparkContext.getConf.get("spark.driver.host")
-    val server        = RegistrationServerFactory.create(driverHost, numPartitions, numReplicas)
+    val server        = RegistrationServerFactory.create(driverHost, numPartitions, numReplicas, token)
     val serverAddress = server.start()
     try {
       val driverPort = serverAddress.getPort
@@ -999,7 +1132,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           val registrationAddress = new InetSocketAddress(driverHost, driverPort)
           val executorHost        = SparkEnv.get.blockManager.blockManagerId.host
           val numThreads          = TaskContext.get().cpus()
-          val server = indexServerFactory.create(executorHost, index, serializableConfiguration.value, numThreads)
+          val server              =
+            indexServerFactory.create(executorHost, index, serializableConfiguration.value, numThreads, token)
 
           val serverAddress = server.start()
 
@@ -1015,7 +1149,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
             s"registering replica at ${registrationAddress.getHostName}:${registrationAddress.getPort}"
           )
           try {
-            RegistrationClient.register(registrationAddress, partitionNum, replicaNum, serverAddress)
+            RegistrationClient.register(registrationAddress, partitionNum, replicaNum, serverAddress, token)
 
             logInfo(partitionNum, replicaNum, "awaiting requests")
 
@@ -1036,33 +1170,40 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
         }
         .withResources(indexRdd.getResourceProfile())
 
-      implicit val ec: ExecutionContext = scala.concurrent.ExecutionContext.global
+      val job = withJobGroup(sparkContext, jobGroup, "job group that holds the indices") {
+        serverRdd.countAsync()
+      }
 
-      val indexFuture = Future {
-        sparkContext.setJobGroup(jobGroup, "job group that holds the indices")
-        try {
-          serverRdd.count(): Unit
-        } finally {
-          sparkContext.clearJobGroup()
+      import scala.concurrent.ExecutionContext.Implicits.global
+
+      val jobEnded =
+        job.flatMap(_ =>
+          Future.failed(new IllegalStateException("Index servers stopped before all of them registered."))
+        )
+
+      var registered = false
+      try {
+        val registrations = Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf)
+        registered = true
+        registrations -> new ServingJob(sparkContext, jobGroup, job, token)
+      } finally {
+        if (!registered) {
+          job.cancel()
         }
       }
-
-      val registrationFuture = Future {
-        server.awaitRegistrations()
-      }
-
-      // await all indices registering themselves or an error.
-      Await.ready(Future.firstCompletedOf(Seq(indexFuture, registrationFuture)), Duration.Inf)
-
-      val maybeException = indexFuture.value.collect { case Failure(e) => e }
-
-      maybeException.foreach { throw _ }
-
-      Await.result(registrationFuture, Duration.Inf)
 
     } finally {
       server.shutdown()
     }
 
+  }
+
+  private def withJobGroup[T](sparkContext: SparkContext, groupId: String, description: String)(body: => T): T = {
+    val keys     = Seq("spark.jobGroup.id", "spark.job.description", "spark.job.interruptOnCancel")
+    val previous = keys.map(key => key -> sparkContext.getLocalProperty(key))
+
+    sparkContext.setJobGroup(groupId, description)
+    try body
+    finally previous.foreach { case (key, value) => sparkContext.setLocalProperty(key, value) }
   }
 }

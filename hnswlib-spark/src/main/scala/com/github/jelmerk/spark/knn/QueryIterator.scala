@@ -5,13 +5,15 @@ import java.net.InetSocketAddress
 import scala.util.Try
 import scala.util.control.NonFatal
 
-import com.github.jelmerk.index.IndexClientFactory
+import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
 import com.github.jelmerk.registration.PartitionAndReplica
 import org.apache.spark.sql.Row
 
 private[knn] class QueryIterator[TId, TVector, TDistance](
     indices: Map[PartitionAndReplica, InetSocketAddress],
     indexClientFactory: IndexClientFactory[TId, TVector, TDistance],
+    token: BearerToken,
     records: Iterator[Row],
     batchSize: Int,
     k: Int,
@@ -19,35 +21,42 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
     partitionsCol: Option[String]
 ) extends Iterator[Row] {
 
-  private var failed = false
-  private val client = indexClientFactory.create(indices)
+  private var closed                                                     = false
+  private var clientOption: Option[IndexClient[TId, TVector, TDistance]] = None
+
+  private def client: IndexClient[TId, TVector, TDistance] = clientOption.getOrElse {
+    val created = indexClientFactory.create(indices, token)
+    clientOption = Some(created)
+    created
+  }
 
   private val delegate =
-    if (records.isEmpty) Iterator[Row]()
-    else
-      records
-        .grouped(batchSize)
-        .map(batch => client.search(vectorCol, partitionsCol, batch, k))
-        .reduce((a, b) => a ++ b)
+    records
+      .grouped(batchSize)
+      .flatMap(batch => client.search(vectorCol, partitionsCol, batch, k))
 
-  override def hasNext: Boolean = delegate.hasNext
+  override def hasNext: Boolean = !closed && delegate.hasNext
 
   override def next(): Row = {
-    if (failed) {
+    if (closed) {
       throw new IllegalStateException("Client shutdown.")
     }
     try {
       val result = delegate.next()
 
       if (!hasNext) {
-        client.shutdown()
+        close()
       }
       result
     } catch {
       case NonFatal(t) =>
-        Try(client.shutdown())
-        failed = true
+        close()
         throw t
     }
+  }
+
+  def close(): Unit = {
+    closed = true
+    clientOption.foreach(c => Try(c.shutdown()))
   }
 }

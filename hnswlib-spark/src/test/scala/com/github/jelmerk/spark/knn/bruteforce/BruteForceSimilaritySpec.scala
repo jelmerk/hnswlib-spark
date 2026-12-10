@@ -58,6 +58,98 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "return the k nearest neighbors across partitions" in {
+
+      val similarity = bruteforce
+        .copy(ParamMap.empty)
+        .setPartitionCol("partition")
+        .setDistanceFunction("euclidean")
+        .setK(3)
+
+      val indexItems = (0 until 6)
+        .map { i =>
+          PrePartitionedInputRow(partition = i % 2, id = i, vector = Vectors.dense(i.toDouble, 0.0))
+        }
+        .toDF()
+
+      withDisposableResource(similarity.fit(indexItems)) { model =>
+        val queries = Seq(InputRow(id = 100, vector = Vectors.dense(0.0, 0.0))).toDF()
+
+        val result = model
+          .transform(queries)
+          .as[OutputRow[Int, DenseVector, Double]]
+          .head()
+
+        result.neighbors.map(_.neighbor) should be(Seq(0, 1, 2))
+      }
+    }
+
+    "give the model the uid of the estimator" in {
+      val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
+
+      withDisposableResource(bruteforce.fit(items)) { model =>
+        model.uid should be(bruteforce.uid)
+      }
+    }
+
+    "reject partitions that are out of range" in {
+      val similarity = bruteforce
+        .copy(ParamMap.empty)
+        .setPartitionCol("partition")
+
+      val indexItems =
+        Seq(PrePartitionedInputRow(partition = 2, id = 1000000, vector = Vectors.dense(0.0110, 0.2341))).toDF()
+
+      val exception = the[Exception] thrownBy similarity.fit(indexItems)
+
+      Iterator
+        .iterate[Throwable](exception)(_.getCause)
+        .takeWhile(_ != null)
+        .map(_.getMessage)
+        .mkString should include("Partition 2 is out of range, it must be between 0 and 1.")
+    }
+
+    "reject queries with a different vector type than the index" in {
+      val items = Seq(InputRow(1000000, Array(0.0110f, 0.2341f))).toDF()
+
+      withDisposableResource(bruteforce.fit(items)) { model =>
+        val queries = Seq(InputRow(1000000, Array(0.0110, 0.2341))).toDF()
+
+        the[IllegalArgumentException] thrownBy model.transform(queries) should have message
+        "Column vector is of type double_array but the index holds vectors of type float_array."
+      }
+    }
+
+    "query partitions that are listed more than once" in {
+
+      val similarity = bruteforce
+        .copy(ParamMap.empty)
+        .setPartitionCol("partition")
+        .setQueryPartitionsCol("partitions")
+
+      val indexItems = Seq(
+        PrePartitionedInputRow(partition = 0, id = 1000000, vector = Vectors.dense(0.0110, 0.2341)),
+        PrePartitionedInputRow(partition = 0, id = 2000000, vector = Vectors.dense(0.2300, 0.3891)),
+        PrePartitionedInputRow(partition = 1, id = 3000000, vector = Vectors.dense(0.4300, 0.9891))
+      ).toDF()
+
+      withDisposableResource(similarity.fit(indexItems)) { model =>
+        val queries = Seq(
+          QueryRow(partitions = Seq(0, 0), id = 1000000, vector = Vectors.dense(0.0110, 0.2341)),
+          QueryRow(partitions = Seq(0), id = 2000000, vector = Vectors.dense(0.2300, 0.3891))
+        ).toDF().coalesce(1)
+
+        val results = model
+          .transform(queries)
+          .as[OutputRow[Int, DenseVector, Double]]
+          .collect()
+          .map(row => row.id -> row.neighbors.map(_.neighbor))
+          .toMap
+
+        results should be(Map(1000000 -> Seq(1000000, 2000000), 2000000 -> Seq(2000000, 1000000)))
+      }
+    }
+
     "index and query dense vectors" in {
 
       val items = Seq(
