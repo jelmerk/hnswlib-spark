@@ -7,7 +7,10 @@ import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
+import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.auth.grpc.BearerTokenAuth
 import com.github.jelmerk.registration.RegistrationServiceGrpc.RegistrationService
+import io.grpc.ServerInterceptors
 import io.grpc.netty.NettyServerBuilder
 
 class DefaultRegistrationService(expectedRegistrations: Int) extends RegistrationService {
@@ -34,7 +37,7 @@ class DefaultRegistrationService(expectedRegistrations: Int) extends Registratio
 
 final case class PartitionAndReplica(partitionNum: Int, replicaNum: Int)
 
-class RegistrationServer(host: String, numPartitions: Int, numReplicas: Int) {
+class RegistrationServer(host: String, numPartitions: Int, numReplicas: Int, token: BearerToken) {
 
   private val executor = Executors.newSingleThreadExecutor()
 
@@ -44,7 +47,12 @@ class RegistrationServer(host: String, numPartitions: Int, numReplicas: Int) {
 
   private val server = NettyServerBuilder
     .forAddress(new InetSocketAddress(host, 0))
-    .addService(RegistrationServiceGrpc.bindService(service, executionContext))
+    .addService(
+      ServerInterceptors.intercept(
+        RegistrationServiceGrpc.bindService(service, executionContext),
+        BearerTokenAuth.interceptor(token)
+      )
+    )
     .build()
 
   def start(): InetSocketAddress = {
@@ -68,6 +76,6 @@ class RegistrationServer(host: String, numPartitions: Int, numReplicas: Int) {
 
 object RegistrationServerFactory {
 
-  def create(host: String, numPartitions: Int, numReplicas: Int): RegistrationServer =
-    new RegistrationServer(host, numPartitions, numReplicas)
+  def create(host: String, numPartitions: Int, numReplicas: Int, token: BearerToken): RegistrationServer =
+    new RegistrationServer(host, numPartitions, numReplicas, token)
 }

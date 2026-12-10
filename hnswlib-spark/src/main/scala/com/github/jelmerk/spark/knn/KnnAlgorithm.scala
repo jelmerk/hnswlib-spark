@@ -11,6 +11,7 @@ import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
 import scala.util.{Failure, Success}
 
+import com.github.jelmerk.auth.BearerToken
 import com.github.jelmerk.hnswlib.scala._
 import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.index.IndexServerFactory
@@ -376,7 +377,7 @@ private[knn] class KnnModelWriter[
 
     val indicesPath = new Path(path, "indices").toString
 
-    val client = instance.clientFactory.create(instance.indexAddresses)
+    val client = instance.clientFactory.create(instance.indexAddresses, instance.servingJob.token)
     try {
       client.saveIndex(indicesPath)
     } finally {
@@ -620,8 +621,15 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   *   job group of the job
   * @param job
   *   the running job
+  * @param token
+  *   token that authenticates calls to the index servers
   */
-private[knn] final class ServingJob(sparkContext: SparkContext, val jobGroup: String, val job: Future[_]) {
+private[knn] final class ServingJob(
+    sparkContext: SparkContext,
+    val jobGroup: String,
+    val job: Future[_],
+    val token: BearerToken
+) {
 
   @volatile private var disposed = false
 
@@ -680,6 +688,7 @@ private[knn] trait KnnModelOps[
     val spark              = dataset.sparkSession
     val localIndexAddr     = indexAddresses
     val localClientFactory = clientFactory
+    val token              = servingJob.token
     val k                  = getK
     val featuresCol        = getFeaturesCol
     val partitionsColOpt   = if (isDefined(queryPartitionsCol)) Some(getQueryPartitionsCol) else None
@@ -693,6 +702,7 @@ private[knn] trait KnnModelOps[
         val queryIterator = new QueryIterator(
           localIndexAddr,
           localClientFactory,
+          token,
           it,
           batchSize = 1000,
           k,
@@ -712,7 +722,7 @@ private[knn] trait KnnModelOps[
 
     assertServing()
 
-    val client    = clientFactory.create(indexAddresses)
+    val client    = clientFactory.create(indexAddresses, servingJob.token)
     val summaries =
       try {
         client.partitionSummaries()
@@ -1107,8 +1117,9 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       if (numReplicas > 0) keyedIndexRdd.partitionBy(new PartitionReplicaIdPartitioner(numPartitions, numReplicas))
       else keyedIndexRdd
 
+    val token         = BearerToken.generate()
     val driverHost    = sparkContext.getConf.get("spark.driver.host")
-    val server        = RegistrationServerFactory.create(driverHost, numPartitions, numReplicas)
+    val server        = RegistrationServerFactory.create(driverHost, numPartitions, numReplicas, token)
     val serverAddress = server.start()
     try {
       val driverPort = serverAddress.getPort
@@ -1121,7 +1132,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           val registrationAddress = new InetSocketAddress(driverHost, driverPort)
           val executorHost        = SparkEnv.get.blockManager.blockManagerId.host
           val numThreads          = TaskContext.get().cpus()
-          val server = indexServerFactory.create(executorHost, index, serializableConfiguration.value, numThreads)
+          val server              =
+            indexServerFactory.create(executorHost, index, serializableConfiguration.value, numThreads, token)
 
           val serverAddress = server.start()
 
@@ -1137,7 +1149,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
             s"registering replica at ${registrationAddress.getHostName}:${registrationAddress.getPort}"
           )
           try {
-            RegistrationClient.register(registrationAddress, partitionNum, replicaNum, serverAddress)
+            RegistrationClient.register(registrationAddress, partitionNum, replicaNum, serverAddress, token)
 
             logInfo(partitionNum, replicaNum, "awaiting requests")
 
@@ -1173,7 +1185,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       try {
         val registrations = Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf)
         registered = true
-        registrations -> new ServingJob(sparkContext, jobGroup, job)
+        registrations -> new ServingJob(sparkContext, jobGroup, job, token)
       } finally {
         if (!registered) {
           job.cancel()

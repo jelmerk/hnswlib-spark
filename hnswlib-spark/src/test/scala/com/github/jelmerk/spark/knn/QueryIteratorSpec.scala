@@ -4,6 +4,7 @@ import java.net.InetSocketAddress
 
 import scala.collection.Seq
 
+import com.github.jelmerk.auth.BearerToken
 import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
 import com.github.jelmerk.registration.PartitionAndReplica
 import org.apache.spark.sql.Row
@@ -12,7 +13,8 @@ import org.scalatest.wordspec.AnyWordSpec
 
 class QueryIteratorSpec extends AnyWordSpec {
 
-  private class CountingClient extends IndexClient[Int, Array[Float], Float](Map.empty, null, null, null) {
+  private class CountingClient
+      extends IndexClient[Int, Array[Float], Float](Map.empty, null, null, null, BearerToken("token")) {
     var searches  = 0
     var shutdowns = 0
 
@@ -33,7 +35,10 @@ class QueryIteratorSpec extends AnyWordSpec {
       extends IndexClientFactory[Int, Array[Float], Float](null, null, null) {
     var created = 0
 
-    override def create(servers: Map[PartitionAndReplica, InetSocketAddress]): IndexClient[Int, Array[Float], Float] = {
+    override def create(
+        servers: Map[PartitionAndReplica, InetSocketAddress],
+        token: BearerToken
+    ): IndexClient[Int, Array[Float], Float] = {
       created += 1
       client
     }
@@ -45,7 +50,17 @@ class QueryIteratorSpec extends AnyWordSpec {
       val client  = new CountingClient
       val records = Iterator.range(0, 2500).map(i => Row(i))
 
-      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+      val iterator =
+        new QueryIterator(
+          Map.empty,
+          new CountingClientFactory(client),
+          BearerToken("token"),
+          records,
+          1000,
+          5,
+          "vector",
+          None
+        )
 
       iterator.next()
       client.searches should be(1)
@@ -57,7 +72,8 @@ class QueryIteratorSpec extends AnyWordSpec {
     "not create a client when there are no records" in {
       val factory = new CountingClientFactory(new CountingClient)
 
-      val iterator = new QueryIterator(Map.empty, factory, Iterator.empty, 1000, 5, "vector", None)
+      val iterator =
+        new QueryIterator(Map.empty, factory, BearerToken("token"), Iterator.empty, 1000, 5, "vector", None)
 
       iterator.hasNext should be(false)
       factory.created should be(0)
@@ -67,7 +83,17 @@ class QueryIteratorSpec extends AnyWordSpec {
       val client  = new CountingClient
       val records = Iterator.range(0, 2500).map(i => Row(i))
 
-      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+      val iterator =
+        new QueryIterator(
+          Map.empty,
+          new CountingClientFactory(client),
+          BearerToken("token"),
+          records,
+          1000,
+          5,
+          "vector",
+          None
+        )
 
       iterator.next()
       client.shutdowns should be(0)
@@ -80,7 +106,17 @@ class QueryIteratorSpec extends AnyWordSpec {
       val client  = new CountingClient
       val records = Iterator.range(0, 2500).map(i => Row(i))
 
-      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+      val iterator =
+        new QueryIterator(
+          Map.empty,
+          new CountingClientFactory(client),
+          BearerToken("token"),
+          records,
+          1000,
+          5,
+          "vector",
+          None
+        )
 
       iterator.next()
       iterator.close()
@@ -104,7 +140,17 @@ class QueryIteratorSpec extends AnyWordSpec {
       }
       val records = Iterator.range(0, 2500).map(i => Row(i))
 
-      val iterator = new QueryIterator(Map.empty, new CountingClientFactory(client), records, 1000, 5, "vector", None)
+      val iterator =
+        new QueryIterator(
+          Map.empty,
+          new CountingClientFactory(client),
+          BearerToken("token"),
+          records,
+          1000,
+          5,
+          "vector",
+          None
+        )
 
       an[IllegalArgumentException] should be thrownBy iterator.next()
 
