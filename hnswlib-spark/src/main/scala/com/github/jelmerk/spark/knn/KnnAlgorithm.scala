@@ -656,6 +656,7 @@ private[knn] final class ServingJob(
   * @tparam TIndex
   *   type of the index
   */
+@SuppressWarnings(Array("CollectionIndexOnNonIndexedSeq"))
 private[knn] trait KnnModelOps[
     TModel <: KnnModelBase[TModel],
     TId,

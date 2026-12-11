@@ -19,6 +19,7 @@ import io.grpc.ManagedChannel
 import io.grpc.netty.NettyChannelBuilder
 import io.grpc.stub.StreamObserver
 import org.apache.spark.sql.Row
+import org.apache.spark.sql.catalyst.expressions.GenericRow
 
 final case class PartitionSummary(partition: Int, size: Int, hosts: Seq[String])
 
@@ -108,11 +109,11 @@ class IndexClient[TId, TVector, TDistance](
   }
 
   private def queryPartitions(column: String, row: Row): Seq[Int] = {
-    val partitions = row.getAs[Seq[Int]](column)
-
-    if (partitions == null) {
+    if (row.isNullAt(row.fieldIndex(column))) {
       throw new IllegalArgumentException(s"Query partitions column $column is null.")
     }
+
+    val partitions = row.getAs[Seq[Int]](column)
 
     partitions.find(partition => partition < 0 || partition >= partitionClients.size).foreach { partition =>
       throw new IllegalArgumentException(
@@ -223,10 +224,7 @@ class IndexClient[TId, TVector, TDistance](
       }
       values.update(i, results)
 
-      // ArraySeq.unsafeWrapArray is only available in 2.13 and toIndexedSeq will be too slow
-      @annotation.nowarn("cat=deprecation")
-      val result = Row(values: _*)
-      result
+      new GenericRow(values)
     }
   }
 
