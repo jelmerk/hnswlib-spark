@@ -158,8 +158,10 @@ lazy val uberJar = (project in file("hnswlib-spark"))
     },
     cleanFiles += baseDirectory.value / "dist",
     assembly / assemblyMergeStrategy := {
-      case PathList("META-INF", "io.netty.versions.properties") => MergeStrategy.first
-      case x                                                    =>
+      case PathList("META-INF", "io.netty.versions.properties")             => MergeStrategy.first
+      case PathList("META-INF", "versions", "9", "module-info.class")       => MergeStrategy.discard
+      case PathList("META-INF", "versions", "9", "OSGI-INF", "MANIFEST.MF") => MergeStrategy.discard
+      case x                                                                =>
         val oldStrategy = (ThisBuild / assemblyMergeStrategy).value
         oldStrategy(x)
     },
@@ -168,7 +170,8 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       ShadeRule.rename("com.google.**" -> "shaded.com.google.@1").inAll,
       ShadeRule.rename("io.grpc.**" -> "shaded.io.grpc.@1").inAll,
       ShadeRule.rename("io.netty.**" -> "shaded.io.netty.@1").inAll,
-      ShadeRule.rename("scalapb.**" -> "shaded.scalapb.@1").inAll
+      ShadeRule.rename("scalapb.**" -> "shaded.scalapb.@1").inAll,
+      ShadeRule.rename("org.bouncycastle.**" -> "shaded.org.bouncycastle.@1").inAll
     ),
     Compile / PB.targets := Seq(
       scalapb.gen() -> (Compile / sourceManaged).value / "scalapb"
@@ -244,6 +247,7 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       "com.thesamet.scalapb" %% "scalapb-runtime-grpc" % scalapbVersion,
       "com.thesamet.scalapb" %% "scalapb-runtime"      % scalapbVersion     % "protobuf",
       "io.grpc"               % "grpc-netty"           % grpcJavaVersion,
+      "org.bouncycastle"      % "bcpkix-jdk18on"       % "1.87",
       "org.apache.spark"     %% "spark-hive"           % sparkVersion.value % Provided,
       "org.apache.spark"     %% "spark-mllib"          % sparkVersion.value % Provided,
       "org.scalatest"        %% "scalatest"            % "3.2.20"           % Test
