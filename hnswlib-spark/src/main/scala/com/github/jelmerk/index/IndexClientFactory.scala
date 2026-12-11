@@ -11,8 +11,8 @@ import scala.concurrent.duration._
 import scala.util.{Random, Try}
 import scala.util.control.NonFatal
 
-import com.github.jelmerk.auth.BearerToken
-import com.github.jelmerk.auth.grpc.BearerTokenAuth
+import com.github.jelmerk.auth.TransportSecurity
+import com.github.jelmerk.auth.grpc.{BearerTokenAuth, TlsTransport}
 import com.github.jelmerk.registration.PartitionAndReplica
 import com.github.jelmerk.spark.knn.Codec
 import io.grpc.ManagedChannel
@@ -28,7 +28,7 @@ class IndexClient[TId, TVector, TDistance](
     vectorConverter: (String, Row) => Vector,
     idCodec: Codec[TId, Id],
     distanceCodec: Codec[TDistance, Distance],
-    token: BearerToken,
+    security: TransportSecurity,
     keepAliveTime: FiniteDuration = 30.seconds,
     keepAliveTimeout: FiniteDuration = 20.seconds
 )(implicit distanceOrdering: Ordering[TDistance]) {
@@ -39,14 +39,13 @@ class IndexClient[TId, TVector, TDistance](
     channels: Seq[ManagedChannel],
     grpcClients: Seq[(PartitionAndReplica, IndexServiceGrpc.IndexServiceStub)]
   ) = indexAddresses.toSeq.map { case (key, address) =>
-    val channel = NettyChannelBuilder
-      .forAddress(address)
-      .usePlaintext
+    val channel = TlsTransport
+      .configureChannel(NettyChannelBuilder.forAddress(address), security.tls)
       .keepAliveTime(keepAliveTime.toMillis, TimeUnit.MILLISECONDS)
       .keepAliveTimeout(keepAliveTimeout.toMillis, TimeUnit.MILLISECONDS)
       .build()
 
-    (channel, (key, IndexServiceGrpc.stub(channel).withCallCredentials(BearerTokenAuth.credentials(token))))
+    (channel, (key, IndexServiceGrpc.stub(channel).withCallCredentials(BearerTokenAuth.credentials(security.token))))
   }.unzip
 
   private val partitionClients: IndexedSeq[IndexedSeq[IndexServiceGrpc.IndexServiceStub]] = grpcClients
@@ -254,8 +253,8 @@ class IndexClientFactory[TId, TVector, TDistance](
 
   def create(
       servers: Map[PartitionAndReplica, InetSocketAddress],
-      token: BearerToken
+      security: TransportSecurity
   ): IndexClient[TId, TVector, TDistance] =
-    new IndexClient(servers, vectorConverter, idCodec, distanceCodec, token)
+    new IndexClient(servers, vectorConverter, idCodec, distanceCodec, security)
 
 }

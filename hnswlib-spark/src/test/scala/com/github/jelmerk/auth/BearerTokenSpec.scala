@@ -79,17 +79,17 @@ class BearerTokenSpec extends AnyWordSpec {
     }
 
     "only accept registrations with the token" in {
-      val server  = RegistrationServerFactory.create("localhost", 1, 0, BearerToken("secret"))
+      val server  = RegistrationServerFactory.create("localhost", 1, 0, TransportSecurity(BearerToken("secret"), None))
       val address = server.start()
       try {
         val indexServer = new InetSocketAddress("localhost", 1234)
 
         val rejected = intercept[StatusRuntimeException] {
-          RegistrationClient.register(address, 0, 0, indexServer, BearerToken("other"))
+          RegistrationClient.register(address, 0, 0, indexServer, TransportSecurity(BearerToken("other"), None))
         }
         rejected.getStatus.getCode should be(Status.Code.UNAUTHENTICATED)
 
-        RegistrationClient.register(address, 0, 0, indexServer, BearerToken("secret"))
+        RegistrationClient.register(address, 0, 0, indexServer, TransportSecurity(BearerToken("secret"), None))
         Await.result(server.registrations, 30.seconds).keySet.map(_.partitionNum) should be(Set(0))
       } finally {
         server.shutdown()

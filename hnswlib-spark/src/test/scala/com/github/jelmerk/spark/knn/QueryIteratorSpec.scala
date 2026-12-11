@@ -4,7 +4,7 @@ import java.net.InetSocketAddress
 
 import scala.collection.Seq
 
-import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.auth.{BearerToken, TransportSecurity}
 import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
 import com.github.jelmerk.registration.PartitionAndReplica
 import org.apache.spark.sql.Row
@@ -14,7 +14,13 @@ import org.scalatest.wordspec.AnyWordSpec
 class QueryIteratorSpec extends AnyWordSpec {
 
   private class CountingClient
-      extends IndexClient[Int, Array[Float], Float](Map.empty, null, null, null, BearerToken("token")) {
+      extends IndexClient[Int, Array[Float], Float](
+        Map.empty,
+        null,
+        null,
+        null,
+        TransportSecurity(BearerToken("token"), None)
+      ) {
     var searches  = 0
     var shutdowns = 0
 
@@ -37,7 +43,7 @@ class QueryIteratorSpec extends AnyWordSpec {
 
     override def create(
         servers: Map[PartitionAndReplica, InetSocketAddress],
-        token: BearerToken
+        security: TransportSecurity
     ): IndexClient[Int, Array[Float], Float] = {
       created += 1
       client
@@ -54,7 +60,7 @@ class QueryIteratorSpec extends AnyWordSpec {
         new QueryIterator(
           Map.empty,
           new CountingClientFactory(client),
-          BearerToken("token"),
+          TransportSecurity(BearerToken("token"), None),
           records,
           1000,
           5,
@@ -73,7 +79,16 @@ class QueryIteratorSpec extends AnyWordSpec {
       val factory = new CountingClientFactory(new CountingClient)
 
       val iterator =
-        new QueryIterator(Map.empty, factory, BearerToken("token"), Iterator.empty, 1000, 5, "vector", None)
+        new QueryIterator(
+          Map.empty,
+          factory,
+          TransportSecurity(BearerToken("token"), None),
+          Iterator.empty,
+          1000,
+          5,
+          "vector",
+          None
+        )
 
       iterator.hasNext should be(false)
       factory.created should be(0)
@@ -87,7 +102,7 @@ class QueryIteratorSpec extends AnyWordSpec {
         new QueryIterator(
           Map.empty,
           new CountingClientFactory(client),
-          BearerToken("token"),
+          TransportSecurity(BearerToken("token"), None),
           records,
           1000,
           5,
@@ -110,7 +125,7 @@ class QueryIteratorSpec extends AnyWordSpec {
         new QueryIterator(
           Map.empty,
           new CountingClientFactory(client),
-          BearerToken("token"),
+          TransportSecurity(BearerToken("token"), None),
           records,
           1000,
           5,
@@ -144,7 +159,7 @@ class QueryIteratorSpec extends AnyWordSpec {
         new QueryIterator(
           Map.empty,
           new CountingClientFactory(client),
-          BearerToken("token"),
+          TransportSecurity(BearerToken("token"), None),
           records,
           1000,
           5,

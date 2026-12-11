@@ -7,8 +7,8 @@ import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
-import com.github.jelmerk.auth.BearerToken
-import com.github.jelmerk.auth.grpc.BearerTokenAuth
+import com.github.jelmerk.auth.TransportSecurity
+import com.github.jelmerk.auth.grpc.{BearerTokenAuth, TlsTransport}
 import com.github.jelmerk.hnswlib.scala.{Index, Item}
 import com.github.jelmerk.index.IndexServiceGrpc.IndexService
 import com.github.jelmerk.spark.knn.Codec
@@ -106,7 +106,7 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
     index: Index[TId, TVector, TItem, TDistance],
     hadoopConfig: Configuration,
     threads: Int,
-    token: BearerToken
+    security: TransportSecurity
 ) {
   private val executor = new ThreadPoolExecutor(
     threads,
@@ -121,12 +121,12 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
   private val service = new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)
 
   // Build the gRPC server
-  private val server = NettyServerBuilder
-    .forAddress(new InetSocketAddress(host, 0))
+  private val server = TlsTransport
+    .configureServer(NettyServerBuilder.forAddress(new InetSocketAddress(host, 0)), security.tls)
     .permitKeepAliveTime(10, TimeUnit.SECONDS)
     .addService(
       ServerInterceptors
-        .intercept(IndexServiceGrpc.bindService(service, executionContext), BearerTokenAuth.interceptor(token))
+        .intercept(IndexServiceGrpc.bindService(service, executionContext), BearerTokenAuth.interceptor(security.token))
     )
     .build()
 
@@ -165,7 +165,7 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
       index: Index[TId, TVector, TItem, TDistance],
       hadoopConfig: Configuration,
       threads: Int,
-      token: BearerToken
+      security: TransportSecurity
   ): IndexServer[TId, TVector, TItem, TDistance] = {
     new IndexServer[TId, TVector, TItem, TDistance](
       host,
@@ -175,7 +175,7 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
       index,
       hadoopConfig,
       threads,
-      token
+      security
     )
 
   }

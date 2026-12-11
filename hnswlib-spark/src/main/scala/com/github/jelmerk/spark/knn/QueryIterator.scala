@@ -5,7 +5,7 @@ import java.net.InetSocketAddress
 import scala.util.Try
 import scala.util.control.NonFatal
 
-import com.github.jelmerk.auth.BearerToken
+import com.github.jelmerk.auth.TransportSecurity
 import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
 import com.github.jelmerk.registration.PartitionAndReplica
 import org.apache.spark.sql.Row
@@ -13,7 +13,7 @@ import org.apache.spark.sql.Row
 private[knn] class QueryIterator[TId, TVector, TDistance](
     indices: Map[PartitionAndReplica, InetSocketAddress],
     indexClientFactory: IndexClientFactory[TId, TVector, TDistance],
-    token: BearerToken,
+    security: TransportSecurity,
     records: Iterator[Row],
     batchSize: Int,
     k: Int,
@@ -25,7 +25,7 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
   private var clientOption: Option[IndexClient[TId, TVector, TDistance]] = None
 
   private def client: IndexClient[TId, TVector, TDistance] = clientOption.getOrElse {
-    val created = indexClientFactory.create(indices, token)
+    val created = indexClientFactory.create(indices, security)
     clientOption = Some(created)
     created
   }

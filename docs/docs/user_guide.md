@@ -254,7 +254,27 @@ val model = hnsw.fit(items)
 
 {% endtabs %}
 
+## Securing the traffic between index servers
 
+The index servers and the clients that query them talk over gRPC. Every call carries a random token that is generated
+for each model and passed to the executors along with the Spark tasks, so only the model's own components can use its
+index servers.
+
+The traffic can also be encrypted with TLS. This is controlled by the `spark.hnswlib.grpc.tls` setting:
+
+- `auto` (default) encrypts the traffic when Spark encrypts its own RPC traffic, that is when
+  `spark.network.crypto.enabled` or `spark.ssl.rpc.enabled` is `true`
+- `true` always encrypts the traffic
+- `false` never encrypts the traffic
+
+A new certificate is generated for each model and passed to the executors along with the Spark tasks, just like the
+token. Both are therefore only kept secret from the network when Spark encrypts its RPC traffic, which is why `auto`
+follows that setting. To encrypt both, enable Spark's RPC encryption, for example:
+
+```
+spark.authenticate true
+spark.network.crypto.enabled true
+```
 
 ## Saving and loading the model
 
