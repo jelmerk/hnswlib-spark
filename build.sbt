@@ -81,7 +81,7 @@ ThisBuild / resolvers += "Local Maven Repository" at "file://" + Path.userHome.a
 
 ThisBuild / scapegoatIgnoredFiles := Seq(".*/src_managed/.*")
 
-ThisBuild / scapegoatVersion := (if (scalaVersion.value == "2.13.16") "3.1.9" else "3.4.1")
+ThisBuild / scapegoatVersion := (if (scalaVersion.value == "2.13.16") "3.2.2" else "3.4.1")
 
 lazy val publishSettings = Seq(
   pomIncludeRepository := { _ => false },
