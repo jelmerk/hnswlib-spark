@@ -3,7 +3,7 @@ addSbtPlugin("com.github.sbt"          % "sbt-dynver"    % "5.2.0")
 addSbtPlugin("com.github.sbt"          % "sbt-pgp"       % "2.4.0")
 addSbtPlugin("org.xerial.sbt"          % "sbt-sonatype"  % "3.12.2")
 addSbtPlugin("org.scalameta"           % "sbt-scalafmt"  % "2.6.2")
-addSbtPlugin("com.thesamet"            % "sbt-protoc"    % "1.0.8")
+addSbtPlugin("com.thesamet"            % "sbt-protoc"    % "1.1.0")
 addSbtPlugin("com.sksamuel.scapegoat" %% "sbt-scapegoat" % "1.2.13")
 
 val sparkVersion = sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.10")
