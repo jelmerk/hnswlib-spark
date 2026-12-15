@@ -1,6 +1,7 @@
 import argparse
 
 from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
 from pyspark_hnsw.knn import HnswSimilarityModel
 
 
@@ -18,7 +19,18 @@ def main(spark: SparkSession):
 
         query_items = spark.read.table(args.input)
 
-        model.transform(query_items).write.mode("overwrite").saveAsTable(args.output)
+        results = (
+            model.transform(query_items)
+            .select("id", F.posexplode("prediction").alias("position", "result"))
+            .select(
+                "id",
+                (F.col("position") + 1).alias("rank"),
+                F.col("result.neighbor").alias("neighbor"),
+                F.col("result.distance").alias("distance"),
+            )
+        )
+
+        results.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(args.output)
     finally:
         model.dispose()
 
