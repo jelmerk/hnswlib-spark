@@ -1,17 +1,19 @@
 package com.github.jelmerk.index
 
 import java.net.InetSocketAddress
-import java.util.concurrent.{LinkedBlockingQueue, ThreadPoolExecutor, TimeUnit}
+import java.util.concurrent.{Executor, LinkedBlockingQueue, ThreadPoolExecutor, TimeUnit}
 
 import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
+import scala.util.control.NonFatal
 
 import com.github.jelmerk.auth.TransportSecurity
 import com.github.jelmerk.auth.grpc.{BearerTokenAuth, TlsTransport}
 import com.github.jelmerk.hnswlib.scala.{Index, Item}
 import com.github.jelmerk.index.IndexServiceGrpc.IndexService
 import com.github.jelmerk.spark.knn.Codec
+import com.github.jelmerk.spark.util.IndexFiles
 import io.grpc.{ServerInterceptors, Status}
 import io.grpc.netty.NettyServerBuilder
 import io.grpc.stub.StreamObserver
@@ -82,16 +84,26 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
   }
 
   override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future {
-    val path       = new Path(request.path)
-    val fileSystem = path.getFileSystem(hadoopConfiguration)
+    try {
+      val path       = new Path(request.path)
+      val fileSystem = IndexFiles.fileSystem(path, hadoopConfiguration)
 
-    val outputStream = fileSystem.create(path)
+      val outputStream = fileSystem.create(path)
 
-    val countingOutputStream = new CountingOutputStream(outputStream)
+      val countingOutputStream = new CountingOutputStream(outputStream)
 
-    index.save(countingOutputStream)
+      index.save(countingOutputStream)
 
-    SaveIndexResponse(bytesWritten = countingOutputStream.getByteCount)
+      SaveIndexResponse(bytesWritten = countingOutputStream.getByteCount)
+    } catch {
+      case NonFatal(e) =>
+        val causes =
+          Iterator.iterate(e)(_.getCause).takeWhile(_ != null).map(t => s"${t.getClass.getName}: ${t.getMessage}")
+        throw Status.INTERNAL
+          .withDescription(s"Failed to save index to ${request.path}\n${causes.mkString("\ncaused by ")}")
+          .withCause(e)
+          .asRuntimeException()
+    }
   }
 
   override def summary(request: SummaryRequest): Future[SummaryResponse] =
@@ -118,7 +130,16 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
 
   private implicit val executionContext: ExecutionContext = ExecutionContext.fromExecutor(executor)
 
-  private val service = new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)
+  private val queuedWork = new LinkedBlockingQueue[Runnable]()
+
+  // Index files are saved on the thread that calls runQueuedWork, the Spark task thread, instead of a gRPC thread:
+  // on Databricks dedicated compute Scala code cannot access Unity Catalog volumes from threads it starts itself, see
+  // https://docs.databricks.com/aws/en/volumes/#limitations
+  private val service = new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)(
+    ExecutionContext.fromExecutor(new Executor {
+      override def execute(command: Runnable): Unit = queuedWork.put(command)
+    })
+  )
 
   // Build the gRPC server
   private val server = TlsTransport
@@ -143,9 +164,14 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
     server.isTerminated
   }
 
+  /** Waits up to `timeout` for queued work, such as saving the index, and runs it on the calling thread. */
+  def runQueuedWork(timeout: Long, unit: TimeUnit): Unit =
+    Option(queuedWork.poll(timeout, unit)).foreach(_.run())
+
   def shutdown(): Unit = {
     Try(server.shutdown())
     Try(executor.shutdown())
+    Iterator.continually(queuedWork.poll()).takeWhile(_ != null).foreach(work => Try(work.run()))
   }
 
   def shutdownNow(): Unit = {

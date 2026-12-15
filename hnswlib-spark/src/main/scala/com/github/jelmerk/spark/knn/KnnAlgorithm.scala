@@ -3,10 +3,10 @@ package com.github.jelmerk.spark.knn
 import java.io.InputStream
 import java.net.{InetAddress, InetSocketAddress}
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.TimeUnit
 
 import scala.concurrent.{Await, Future}
 import scala.concurrent.duration.Duration
-import scala.io.Source
 import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
@@ -19,8 +19,7 @@ import com.github.jelmerk.index.IndexServerFactory
 import com.github.jelmerk.registration.{PartitionAndReplica, RegistrationServerFactory}
 import com.github.jelmerk.registration.RegistrationClient
 import com.github.jelmerk.spark.Disposable
-import com.github.jelmerk.spark.util.SerializableConfiguration
-import org.apache.hadoop.conf.Configuration
+import com.github.jelmerk.spark.util.{IndexFiles, SerializableConfiguration}
 import org.apache.hadoop.fs.Path
 import org.apache.spark.{HashPartitioner, Partitioner, SparkContext, SparkEnv, TaskContext}
 import org.apache.spark.internal.Logging
@@ -55,15 +54,8 @@ private[knn] final case class ModelMetaData(
 private[knn] object ModelMetaData {
   private implicit val format: Formats = DefaultFormats.withLong
 
-  def load(path: String, hadoopConfiguration: Configuration): ModelMetaData = {
-    val jsonPath = new Path(new Path(path, "metadata"), "part-00000")
-    val in       = jsonPath.getFileSystem(hadoopConfiguration).open(jsonPath)
-    try {
-      read[ModelMetaData](Source.fromInputStream(in, StandardCharsets.UTF_8.name()).mkString)
-    } finally {
-      in.close()
-    }
-  }
+  def load(path: String, spark: SparkSession): ModelMetaData =
+    read[ModelMetaData](spark.read.text(new Path(path, "metadata").toString).first().getString(0))
 }
 
 private final case class ModelParameters(
@@ -391,7 +383,7 @@ private[knn] class KnnModelWriter[
   override protected def saveImpl(path: String): Unit = {
     instance.assertServing()
 
-    val indicesPath = new Path(path, "indices").toString
+    val indicesPath = IndexFiles.executorPath(new Path(path, "indices")).toString
 
     val client = instance.clientFactory.create(instance.indexAddresses, instance.servingJob.security)
     try {
@@ -452,7 +444,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
 
   override def load(path: String): TModel = {
 
-    val metadata = ModelMetaData.load(path, sc.hadoopConfiguration)
+    val metadata = ModelMetaData.load(path, sparkSession)
 
     (metadata.identifierType, metadata.vectorType) match {
       case ("int", "float_array") =>
@@ -493,7 +485,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       clientFactory: IndexClientFactory[TId, TVector, TDistance]
   ): TModel = {
 
-    val indicesPath = new Path(path, "indices")
+    val indicesPath = IndexFiles.executorPath(new Path(path, "indices"))
 
     val taskReqs = new TaskResourceRequests().cpus(metadata.numThreads)
     val profile  = new ResourceProfileBuilder().require(taskReqs).build()
@@ -509,7 +501,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       .partitionBy(new PartitionIdPartitioner(metadata.numPartitions))
       .mapPartitions { it =>
         val (partitionId, indexPath) = it.next()
-        val fs                       = indexPath.getFileSystem(serializableConfiguration.value)
+        val fs                       = IndexFiles.fileSystem(indexPath, serializableConfiguration.value)
 
         logInfo(partitionId, s"Loading index from $indexPath")
         val inputStream = fs.open(indexPath)
@@ -868,7 +860,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
     val initialModelMetadataOption = initialModelPathOption.map { path =>
       logInfo(s"Reading initial model index metadata from $path")
-      ModelMetaData.load(path, sparkContext.hadoopConfiguration)
+      ModelMetaData.load(path, sc)
     }
 
     initialModelMetadataOption.foreach { metadata =>
@@ -900,6 +892,9 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
     val serializableConfiguration = new SerializableConfiguration(sparkContext.hadoopConfiguration)
 
+    val initialIndicesPathOption =
+      initialModelPathOption.map(path => IndexFiles.executorPath(new Path(path, "indices")))
+
     val taskReqs = new TaskResourceRequests().cpus(getNumThreads)
     val profile  = new ResourceProfileBuilder().require(taskReqs).build()
 
@@ -911,11 +906,10 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
           val partitionId = TaskContext.getPartitionId()
 
-          val existingIndexOption = initialModelPathOption
-            .map { path =>
-              val indicesDir = new Path(path, "indices")
-              val indexPath  = new Path(indicesDir, partitionId.toString)
-              val fs         = indexPath.getFileSystem(serializableConfiguration.value)
+          val existingIndexOption = initialIndicesPathOption
+            .map { indicesDir =>
+              val indexPath = new Path(indicesDir, partitionId.toString)
+              val fs        = IndexFiles.fileSystem(indexPath, serializableConfiguration.value)
 
               logInfo(partitionId, s"Loading existing index from $indexPath")
               val inputStream = fs.open(indexPath)
@@ -1156,7 +1150,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
             logInfo(partitionNum, replicaNum, "awaiting requests")
 
             while (!TaskContext.get().isInterrupted() && !server.isTerminated) {
-              Thread.sleep(500)
+              server.runQueuedWork(500, TimeUnit.MILLISECONDS)
             }
 
             logInfo(
