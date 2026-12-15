@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets
 
 import scala.concurrent.{Await, Future}
 import scala.concurrent.duration.Duration
+import scala.io.Source
 import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
@@ -19,6 +20,7 @@ import com.github.jelmerk.registration.{PartitionAndReplica, RegistrationServerF
 import com.github.jelmerk.registration.RegistrationClient
 import com.github.jelmerk.spark.Disposable
 import com.github.jelmerk.spark.util.SerializableConfiguration
+import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 import org.apache.spark.{HashPartitioner, Partitioner, SparkContext, SparkEnv, TaskContext}
 import org.apache.spark.internal.Logging
@@ -49,6 +51,20 @@ private[knn] final case class ModelMetaData(
     numThreads: Int,
     paramMap: ModelParameters
 )
+
+private[knn] object ModelMetaData {
+  private implicit val format: Formats = DefaultFormats.withLong
+
+  def load(path: String, hadoopConfiguration: Configuration): ModelMetaData = {
+    val jsonPath = new Path(new Path(path, "metadata"), "part-00000")
+    val in       = jsonPath.getFileSystem(hadoopConfiguration).open(jsonPath)
+    try {
+      read[ModelMetaData](Source.fromInputStream(in, StandardCharsets.UTF_8.name()).mkString)
+    } finally {
+      in.close()
+    }
+  }
+}
 
 private final case class ModelParameters(
     featuresCol: String,
@@ -422,10 +438,6 @@ private[knn] class KnnModelWriter[
   }
 }
 
-private[knn] object KnnModelReader {
-  private implicit val format: Formats = DefaultFormats.withLong
-}
-
 /** Reads a knn model from persistent storage.
   *
   * @tparam TModel
@@ -438,15 +450,9 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
     with ModelCreator[TModel]
     with Serializable {
 
-  import KnnModelReader._
-
   override def load(path: String): TModel = {
 
-    val metadataPath = new Path(path, "metadata").toString
-
-    val metadataStr = sc.textFile(metadataPath, 1).first()
-
-    val metadata = read[ModelMetaData](metadataStr)
+    val metadata = ModelMetaData.load(path, sc.hadoopConfiguration)
 
     (metadata.identifierType, metadata.vectorType) match {
       case ("int", "float_array") =>
@@ -754,10 +760,6 @@ private[knn] trait KnnModelOps[
 
 }
 
-private[knn] object KnnAlgorithm {
-  private implicit val format: Formats = DefaultFormats.withLong
-}
-
 @SuppressWarnings(Array("MaxParameters", "CollectionIndexOnNonIndexedSeq"))
 private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](override val uid: String)
     extends Estimator[TModel]
@@ -768,8 +770,6 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
     with IndexServing
     with DefaultParamsWritable
     with ModelCreator[TModel] {
-
-  import KnnAlgorithm._
 
   /** @group setParam */
   def setIdentifierCol(value: String): this.type = set(identifierCol, value)
@@ -868,9 +868,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
     val initialModelMetadataOption = initialModelPathOption.map { path =>
       logInfo(s"Reading initial model index metadata from $path")
-      val metadataPath = new Path(path, "metadata").toString
-      val metadataStr  = sparkContext.textFile(metadataPath, 1).first()
-      read[ModelMetaData](metadataStr)
+      ModelMetaData.load(path, sparkContext.hadoopConfiguration)
     }
 
     initialModelMetadataOption.foreach { metadata =>
