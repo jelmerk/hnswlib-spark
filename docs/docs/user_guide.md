@@ -71,7 +71,7 @@ hnsw = HnswSimilarity(
     k=10,
     m=16,
     efConstruction=200,
-    ef=10,
+    ef=200,
 )
 
 model = hnsw.fit(items)
@@ -91,7 +91,7 @@ val hnsw = new HnswSimilarity()
   .setK(10)
   .setM(16)
   .setEfConstruction(200)
-  .setEf(10)
+  .setEf(200)
 
 val model = hnsw.fit(items)
 ```

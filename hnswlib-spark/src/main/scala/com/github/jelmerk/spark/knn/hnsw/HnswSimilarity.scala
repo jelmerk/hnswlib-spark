@@ -69,7 +69,7 @@ private[hnsw] trait HnswModelCreator extends ModelCreator[HnswSimilarityModel] {
 
 private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
 
-  /** Size of the dynamic list for the nearest neighbors (used during the search). Default: 10
+  /** Size of the dynamic list for the nearest neighbors (used during the search). Default: 200
     *
     * @group param
     */
@@ -113,7 +113,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
   /** @group getParam */
   final def getEfConstruction: Int = $(efConstruction)
 
-  setDefault(m -> 16, efConstruction -> 200, ef -> 10)
+  setDefault(m -> 16, efConstruction -> 200, ef -> 200)
 }
 
 /** Common params for Hnsw and HnswModel. */

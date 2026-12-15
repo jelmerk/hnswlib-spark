@@ -218,7 +218,7 @@ class _HnswParams(_HnswModelParams, _KnnParams):
 
     def __init__(self, *args: Any) -> None:
         super(_HnswParams, self).__init__(*args)
-        self._setDefault(m=16, ef=10, efConstruction=200)
+        self._setDefault(m=16, ef=200, efConstruction=200)
 
     def getEf(self) -> int:
         """
@@ -467,7 +467,7 @@ class HnswSimilarity(
         featuresCol="features",
         predictionCol="prediction",
         m=16,
-        ef=10,
+        ef=200,
         efConstruction=200,
         numPartitions=None,
         numReplicas=0,
@@ -576,7 +576,7 @@ class HnswSimilarity(
         featuresCol="features",
         predictionCol="prediction",
         m=16,
-        ef=10,
+        ef=200,
         efConstruction=200,
         numPartitions=None,
         numReplicas=0,

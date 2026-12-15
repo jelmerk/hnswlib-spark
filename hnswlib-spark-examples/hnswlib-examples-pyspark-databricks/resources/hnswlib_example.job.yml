@@ -59,6 +59,8 @@ resources:
               - "{{job.parameters.data_path}}/hnsw_index"
               - --m
               - "16"
+              - --ef
+              - "200"
               - --ef_construction
               - "200"
               - --num_partitions

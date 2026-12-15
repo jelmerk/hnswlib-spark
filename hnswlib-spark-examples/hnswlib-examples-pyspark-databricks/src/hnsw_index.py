@@ -9,6 +9,7 @@ def main(spark: SparkSession):
     parser.add_argument("--input", type=str)
     parser.add_argument("--output", type=str)
     parser.add_argument("--m", type=int)
+    parser.add_argument("--ef", type=int)
     parser.add_argument("--ef_construction", type=int)
     parser.add_argument("--num_partitions", type=int)
     parser.add_argument("--num_threads", type=int)
@@ -19,6 +20,7 @@ def main(spark: SparkSession):
         featuresCol="normalized_features",
         distanceFunction="inner-product",
         m=args.m,
+        ef=args.ef,
         efConstruction=args.ef_construction,
         numPartitions=args.num_partitions,
         numThreads=args.num_threads,

@@ -114,7 +114,7 @@ def test_hnsw_defaults() -> None:
     assert hnsw.getDistanceFunction() == 'cosine'
     assert hnsw.getNumReplicas() == 0
     assert hnsw.getM() == 16
-    assert hnsw.getEf() == 10
+    assert hnsw.getEf() == 200
     assert hnsw.getEfConstruction() == 200
     assert not hnsw.isDefined(hnsw.numPartitions)
 
