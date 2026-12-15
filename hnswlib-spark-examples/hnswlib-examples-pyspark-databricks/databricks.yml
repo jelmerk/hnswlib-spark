@@ -1,0 +1,36 @@
+bundle:
+  name: hnswlib_example
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog in which the example schema is created
+    default: main
+  node_type_id:
+    description: Instance type of the driver and workers
+    default: i3.xlarge
+  num_workers:
+    description: Number of workers, also used as the number of index partitions
+    default: 2
+  num_threads:
+    description: Cores used by each index partition, keep this below the cores per worker so queries can run next to the index
+    default: 3
+  dataset_url:
+    description: Zip file with GloVe word vectors
+    default: https://huggingface.co/stanfordnlp/glove/resolve/main/glove.6B.zip
+  dataset_file:
+    description: File inside the zip file to index
+    default: glove.6B.300d.txt
+  hnswlib_libraries:
+    description: Libraries installed on the cluster
+    type: complex
+    default:
+      - maven:
+          coordinates: com.github.jelmerk:hnswlib-spark_4_1_2.13:2.0.0-beta.5
+
+targets:
+  dev:
+    mode: development
+    default: true

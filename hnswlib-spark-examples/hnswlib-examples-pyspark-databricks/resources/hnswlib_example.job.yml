@@ -1,0 +1,125 @@
+resources:
+  jobs:
+    hnswlib_example:
+      name: hnswlib_example
+
+      parameters:
+        - name: data_path
+          default: /Volumes/${var.catalog}/${resources.schemas.hnswlib.name}/${resources.volumes.data.name}
+        - name: output_schema
+          default: ${var.catalog}.${resources.schemas.hnswlib.name}
+
+      job_clusters:
+        - job_cluster_key: hnswlib
+          new_cluster:
+            spark_version: 18.x-scala2.13
+            node_type_id: ${var.node_type_id}
+            num_workers: ${var.num_workers}
+            data_security_mode: SINGLE_USER
+            spark_conf:
+              spark.executor.extraJavaOptions: --add-modules jdk.incubator.vector
+
+      tasks:
+        - task_key: download
+          job_cluster_key: hnswlib
+          spark_python_task:
+            python_file: ../src/download.py
+            parameters:
+              - --url
+              - ${var.dataset_url}
+              - --file
+              - ${var.dataset_file}
+              - --output
+              - "{{job.parameters.data_path}}/input/${var.dataset_file}"
+
+        - task_key: convert
+          depends_on:
+            - task_key: download
+          job_cluster_key: hnswlib
+          libraries: ${var.hnswlib_libraries}
+          spark_python_task:
+            python_file: ../src/convert.py
+            parameters:
+              - --input
+              - "{{job.parameters.data_path}}/input/${var.dataset_file}"
+              - --output
+              - "{{job.parameters.output_schema}}.vectors"
+
+        - task_key: hnsw_index
+          depends_on:
+            - task_key: convert
+          job_cluster_key: hnswlib
+          libraries: ${var.hnswlib_libraries}
+          spark_python_task:
+            python_file: ../src/hnsw_index.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --output
+              - "{{job.parameters.data_path}}/hnsw_index"
+              - --m
+              - "16"
+              - --ef_construction
+              - "200"
+              - --num_partitions
+              - ${var.num_workers}
+              - --num_threads
+              - ${var.num_threads}
+
+        - task_key: bruteforce_index
+          depends_on:
+            - task_key: convert
+          job_cluster_key: hnswlib
+          libraries: ${var.hnswlib_libraries}
+          spark_python_task:
+            python_file: ../src/bruteforce_index.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --output
+              - "{{job.parameters.data_path}}/bruteforce_index"
+              - --num_partitions
+              - "1"
+              - --num_threads
+              - "1"
+
+        - task_key: query
+          depends_on:
+            - task_key: hnsw_index
+          job_cluster_key: hnswlib
+          libraries: ${var.hnswlib_libraries}
+          spark_python_task:
+            python_file: ../src/query.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --model
+              - "{{job.parameters.data_path}}/hnsw_index"
+              - --output
+              - "{{job.parameters.output_schema}}.query_results"
+              - --k
+              - "10"
+
+        - task_key: evaluate
+          depends_on:
+            - task_key: hnsw_index
+            - task_key: bruteforce_index
+          job_cluster_key: hnswlib
+          libraries: ${var.hnswlib_libraries}
+          spark_python_task:
+            python_file: ../src/evaluate_performance.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --hnsw_model
+              - "{{job.parameters.data_path}}/hnsw_index"
+              - --bruteforce_model
+              - "{{job.parameters.data_path}}/bruteforce_index"
+              - --output
+              - "{{job.parameters.output_schema}}.metrics"
+              - --k
+              - "10"
+              - --fraction
+              - "0.001"
+              - --seed
+              - "123"

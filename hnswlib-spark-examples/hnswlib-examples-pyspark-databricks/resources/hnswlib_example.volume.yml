@@ -1,0 +1,7 @@
+resources:
+  volumes:
+    data:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.hnswlib.name}
+      name: data
+      comment: Downloaded word vectors and knn indices created by the hnswlib-spark example

@@ -1,0 +1,6 @@
+resources:
+  schemas:
+    hnswlib:
+      catalog_name: ${var.catalog}
+      name: hnswlib_example
+      comment: Tables created by the hnswlib-spark example
