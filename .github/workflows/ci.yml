@@ -48,6 +48,7 @@ jobs:
       - uses: coursier/cache-action@v7
         with:
           extraKey: spark-${{ matrix.spark }}
+          extraFiles: .scalafmt.conf
           ignoreJob: 'true'
           ignoreMatrix: 'true'
       - uses: actions/setup-python@v6
