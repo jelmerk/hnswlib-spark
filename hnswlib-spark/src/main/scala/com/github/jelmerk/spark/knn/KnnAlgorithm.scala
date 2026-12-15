@@ -487,16 +487,13 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
 
     val indicesPath = IndexFiles.executorPath(new Path(path, "indices"))
 
-    val taskReqs = new TaskResourceRequests().cpus(metadata.numThreads)
-    val profile  = new ResourceProfileBuilder().require(taskReqs).build()
-
     val serializableConfiguration = new SerializableConfiguration(sc.hadoopConfiguration)
 
     val partitionPaths = (0 until metadata.numPartitions).map { partitionId =>
       partitionId -> new Path(indicesPath, partitionId.toString)
     }
 
-    val indexRdd = sc
+    val loadedIndexRdd = sc
       .makeRDD(partitionPaths)
       .partitionBy(new PartitionIdPartitioner(metadata.numPartitions))
       .mapPartitions { it =>
@@ -509,10 +506,11 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
         logInfo(partitionId, s"Finished loading index from $indexPath")
         Iterator(index)
       }
-      .withResources(profile)
+
+    val indexRdd = withThreads(loadedIndexRdd, metadata.numThreads)
 
     val jobGroup              = metadata.uid + "_" + System.nanoTime()
-    val (servers, servingJob) = serve(jobGroup, indexRdd, metadata.numReplicas)
+    val (servers, servingJob) = serve(jobGroup, indexRdd, metadata.numReplicas, metadata.numThreads)
 
     val model = createModel(
       metadata.uid,
@@ -895,10 +893,9 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
     val initialIndicesPathOption =
       initialModelPathOption.map(path => IndexFiles.executorPath(new Path(path, "indices")))
 
-    val taskReqs = new TaskResourceRequests().cpus(getNumThreads)
-    val profile  = new ResourceProfileBuilder().require(taskReqs).build()
+    val numThreads = getNumThreads
 
-    val indexRdd = partitionedIndexItems
+    val builtIndexRdd = partitionedIndexItems
       .mapPartitions(
         (it: Iterator[TItem]) => {
 
@@ -931,8 +928,6 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
               }
             )
 
-          val numThreads = TaskContext.get().cpus()
-
           index.addAll(
             items,
             progressUpdateInterval = 5000,
@@ -946,11 +941,13 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
         },
         preservesPartitioning = true
       )
-      .withResources(profile)
+
+    val indexRdd = withThreads(builtIndexRdd, numThreads)
 
     val jobGroup = uid + "_" + System.nanoTime()
 
-    val (registrations, servingJob) = serve[TId, TVector, TItem, TDistance](jobGroup, indexRdd, getNumReplicas)
+    val (registrations, servingJob) =
+      serve[TId, TVector, TItem, TDistance](jobGroup, indexRdd, getNumReplicas, numThreads)
 
     logInfo("All index replicas have successfully registered.")
 
@@ -1060,6 +1057,17 @@ private[knn] trait ModelLogging extends Logging {
 
 private[knn] trait IndexServing extends ModelLogging with IndexType {
 
+  /** Reserves `numThreads` cores for each task of `rdd`, so that tasks that build, load or serve an index do not
+    * oversubscribe an executor. Spark does not support task resource profiles in local mode, where all tasks run in the
+    * same JVM, so there the tasks run without a reservation and may use more cores than Spark accounts for.
+    */
+  protected def withThreads[T](rdd: RDD[T], numThreads: Int): RDD[T] =
+    if (rdd.sparkContext.isLocal) {
+      rdd
+    } else {
+      rdd.withResources(new ResourceProfileBuilder().require(new TaskResourceRequests().cpus(numThreads)).build())
+    }
+
   /** Replicates indices and serves them by starting index servers on each partition and registering them with a central
     * registration server.
     *
@@ -1078,6 +1086,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
     *   The indices
     * @param numReplicas
     *   The number of replicas to create for each partition of the index.
+    * @param numThreads
+    *   The number of threads each index server uses to answer queries.
     * @param indexServerFactory
     *   A factory for creating index servers, provided implicitly.
     * @return
@@ -1092,7 +1102,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
   ](
       jobGroup: String,
       indexRdd: RDD[TIndex[TId, TVector, TItem, TDistance]],
-      numReplicas: Int
+      numReplicas: Int,
+      numThreads: Int
   )(implicit
       indexServerFactory: IndexServerFactory[TId, TVector, TItem, TDistance]
   ): (Map[PartitionAndReplica, InetSocketAddress], ServingJob) = {
@@ -1122,12 +1133,11 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
         s"Started registration server on $driverHost:$driverPort, TLS ${if (tls.isDefined) "enabled" else "disabled"}"
       )
 
-      val serverRdd = replicaRdd
-        .map { case ((partitionNum, replicaNum), index) =>
+      val serverRdd = withThreads(
+        replicaRdd.map { case ((partitionNum, replicaNum), index) =>
           // serializing an InetSocketAddress does not always seem to give the correct hostname in docker
           val registrationAddress = new InetSocketAddress(driverHost, driverPort)
           val executorHost        = SparkEnv.get.blockManager.blockManagerId.host
-          val numThreads          = TaskContext.get().cpus()
           val server              =
             indexServerFactory.create(executorHost, index, serializableConfiguration.value, numThreads, security)
 
@@ -1163,8 +1173,9 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           }
 
           true
-        }
-        .withResources(indexRdd.getResourceProfile())
+        },
+        numThreads
+      )
 
       val job = withJobGroup(sparkContext, jobGroup, "job group that holds the indices") {
         serverRdd.countAsync()
