@@ -24,10 +24,13 @@ Make sure you have the following
 - permission to create clusters in dedicated (single user) access mode, which is required to install Maven libraries
   and use the Spark ML API
 
-The bundle does not set a workspace host, so the CLI deploys to the workspace of your default profile. To deploy to a
-different workspace, select its profile from `~/.databrickscfg`
+Alternatively open this folder in [vscode](https://code.visualstudio.com/) with the
+[devcontainer](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) plugin and choose
+reopen in container. The container comes with the Databricks CLI, the Databricks extension and a Python environment
+with Databricks Connect. Run `databricks auth login` in its terminal to authenticate against your workspace.
 
-    export DATABRICKS_CONFIG_PROFILE=my-profile
+Copy `databricks.local.yml.example` to `databricks.local.yml` and set the host of the workspace you want to deploy to.
+That file is ignored by git.
 
 Use `--var` to override the defaults. `node_type_id` must be an instance type of your workspace's cloud, for example
 
@@ -53,6 +56,11 @@ Use `--var` to override the defaults. `node_type_id` must be an instance type of
     databricks bundle run hnswlib_example
 
 The bundle is deployed in development mode, so the schema and job are prefixed with your username.
+
+## Exploring the results
+
+The [explorations/explore_results.ipynb](explorations/explore_results.ipynb) notebook queries the tables written by the
+job. Open it in your workspace, or run it from the devcontainer with Databricks Connect.
 
 ## Cleaning up
 

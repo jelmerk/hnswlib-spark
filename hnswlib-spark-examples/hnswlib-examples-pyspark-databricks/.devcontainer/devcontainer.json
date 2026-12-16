@@ -1,0 +1,50 @@
+{
+  "name": "hnswlib-spark Databricks example",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/git:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "installOhMyZsh": true,
+      "upgradePackages": false
+    },
+    "ghcr.io/devcontainers-extra/features/zsh-plugins:0": {
+      "plugins": "gh git",
+      "omzPlugins": "https://github.com/zsh-users/zsh-syntax-highlighting.git"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "databricks.databricks",
+        "ms-python.vscode-pylance",
+        "ms-toolsai.jupyter",
+        "redhat.vscode-yaml"
+      ],
+      "settings": {
+        "python.analysis.stubPath": ".devcontainer",
+        "databricks.python.envFile": "${containerWorkspaceFolder}/.env",
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python",
+        "jupyter.defaultKernel": ".venv",
+        "python.terminal.activateEnvInCurrentTerminal": true,
+        "jupyter.interactiveWindow.cellMarker.codeRegex": "^# COMMAND ----------|^# Databricks notebook source|^(#\\s*%%|#\\s*\\<codecell\\>|#\\s*In\\[\\d*?\\]|#\\s*In\\[ \\])",
+        "jupyter.interactiveWindow.cellMarker.default": "# COMMAND ----------"
+      }
+    }
+  },
+  "forwardPorts": [8020],
+  "portsAttributes": {
+    "8020": {
+      "label": "Databricks OAuth",
+      "onAutoForward": "silent",
+      "requireLocalPort": true,
+      "localPort": 8020
+    }
+  },
+  "mounts": [
+    "source=${localEnv:HOME}/.ssh,target=/home/vscode/.ssh,type=bind,consistency=cached"
+  ],
+  "onCreateCommand": {
+    "uv": "uv sync"
+  }
+}

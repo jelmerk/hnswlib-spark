@@ -1,3 +1,6 @@
 .databricks/
 __pycache__/
 *.py[cod]
+.venv/
+.env
+databricks.local.yml
