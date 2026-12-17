@@ -166,12 +166,12 @@ lazy val uberJar = (project in file("hnswlib-spark"))
         oldStrategy(x)
     },
     assembly / assemblyShadeRules := Seq(
-      ShadeRule.rename("google.**" -> "shaded.google.@1").inAll,
-      ShadeRule.rename("com.google.**" -> "shaded.com.google.@1").inAll,
-      ShadeRule.rename("io.grpc.**" -> "shaded.io.grpc.@1").inAll,
-      ShadeRule.rename("io.netty.**" -> "shaded.io.netty.@1").inAll,
-      ShadeRule.rename("scalapb.**" -> "shaded.scalapb.@1").inAll,
-      ShadeRule.rename("org.bouncycastle.**" -> "shaded.org.bouncycastle.@1").inAll
+      ShadeRule.rename("google.**" -> "com.github.jelmerk.shaded.google.@1").inAll,
+      ShadeRule.rename("com.google.**" -> "com.github.jelmerk.shaded.com.google.@1").inAll,
+      ShadeRule.rename("io.grpc.**" -> "com.github.jelmerk.shaded.io.grpc.@1").inAll,
+      ShadeRule.rename("io.netty.**" -> "com.github.jelmerk.shaded.io.netty.@1").inAll,
+      ShadeRule.rename("scalapb.**" -> "com.github.jelmerk.shaded.scalapb.@1").inAll,
+      ShadeRule.rename("org.bouncycastle.**" -> "com.github.jelmerk.shaded.org.bouncycastle.@1").inAll
     ),
     Compile / PB.targets := Seq(
       scalapb.gen() -> (Compile / sourceManaged).value / "scalapb"
