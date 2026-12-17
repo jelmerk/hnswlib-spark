@@ -1057,16 +1057,18 @@ private[knn] trait ModelLogging extends Logging {
 
 private[knn] trait IndexServing extends ModelLogging with IndexType {
 
-  /** Reserves `numThreads` cores for each task of `rdd`, so that tasks that build, load or serve an index do not
-    * oversubscribe an executor. Spark does not support task resource profiles in local mode, where all tasks run in the
-    * same JVM, so there the tasks run without a reservation and may use more cores than Spark accounts for.
+  /** Reserves `numThreads` cores for each task of `rdd`, so that tasks that build or load an index do not oversubscribe
+    * an executor. Spark does not support task resource profiles in local mode, where all tasks run in the same JVM,
+    * unless it runs tests, so there the tasks run without a reservation and may use more cores than Spark accounts for.
     */
-  protected def withThreads[T](rdd: RDD[T], numThreads: Int): RDD[T] =
-    if (rdd.sparkContext.isLocal) {
+  protected def withThreads[T](rdd: RDD[T], numThreads: Int): RDD[T] = {
+    val sparkTesting = sys.env.contains("SPARK_TESTING") || sys.props.contains("spark.testing")
+    if (rdd.sparkContext.isLocal && !sparkTesting) {
       rdd
     } else {
       rdd.withResources(new ResourceProfileBuilder().require(new TaskResourceRequests().cpus(numThreads)).build())
     }
+  }
 
   /** Replicates indices and serves them by starting index servers on each partition and registering them with a central
     * registration server.
@@ -1133,8 +1135,8 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
         s"Started registration server on $driverHost:$driverPort, TLS ${if (tls.isDefined) "enabled" else "disabled"}"
       )
 
-      val serverRdd = withThreads(
-        replicaRdd.map { case ((partitionNum, replicaNum), index) =>
+      val servingRdd = replicaRdd
+        .map { case ((partitionNum, replicaNum), index) =>
           // serializing an InetSocketAddress does not always seem to give the correct hostname in docker
           val registrationAddress = new InetSocketAddress(driverHost, driverPort)
           val executorHost        = SparkEnv.get.blockManager.blockManagerId.host
@@ -1173,9 +1175,9 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           }
 
           true
-        },
-        numThreads
-      )
+        }
+
+      val serverRdd = Option(indexRdd.getResourceProfile()).fold(servingRdd)(servingRdd.withResources)
 
       val job = withJobGroup(sparkContext, jobGroup, "job group that holds the indices") {
         serverRdd.countAsync()
