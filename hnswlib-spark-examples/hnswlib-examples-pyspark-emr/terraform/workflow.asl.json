@@ -1,0 +1,233 @@
+{
+  "Comment": "Builds, queries and evaluates an hnswlib-spark index on a transient EMR cluster",
+  "StartAt": "CreateCluster",
+  "States": {
+    "CreateCluster": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:createCluster.sync",
+      "Parameters": {
+        "Name": "hnswlib-example",
+        "ReleaseLabel": "${release_label}",
+        "Applications": [{ "Name": "Spark" }],
+        "ServiceRole": "${service_role}",
+        "JobFlowRole": "${instance_profile}",
+        "LogUri": "s3://${bucket}/logs/",
+        "VisibleToAllUsers": true,
+        "Tags": [{ "Key": "for-use-with-amazon-emr-managed-policies", "Value": "true" }],
+        "Instances": {
+          "KeepJobFlowAliveWhenNoSteps": true,
+          "Ec2SubnetId": "${subnet_id}",
+          "InstanceGroups": [
+            { "Name": "Primary", "InstanceRole": "MASTER", "InstanceType": "${primary_instance_type}", "InstanceCount": 1 },
+            { "Name": "Core", "InstanceRole": "CORE", "InstanceType": "${core_instance_type}", "InstanceCount": ${num_workers} }
+          ]
+        },
+        "Configurations": [
+          {
+            "Classification": "spark-defaults",
+            "Properties": {
+              "spark.dynamicAllocation.enabled": "false",
+              "spark.executor.instances": "${num_workers}",
+              "spark.executor.cores": "${executor_cores}",
+              "spark.executor.memory": "${executor_memory}",
+              "spark.executor.extraJavaOptions": "--add-modules jdk.incubator.vector",
+              "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
+              "spark.sql.catalog.glue": "org.apache.iceberg.spark.SparkCatalog",
+              "spark.sql.catalog.glue.type": "glue",
+              "spark.sql.catalog.glue.warehouse": "s3://${bucket}/warehouse/"
+            }
+          },
+          {
+            "Classification": "iceberg-defaults",
+            "Properties": { "iceberg.enabled": "true" }
+          }
+        ]
+      },
+      "ResultPath": "$.cluster",
+      "Next": "Download"
+    },
+    "Download": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:addStep.sync",
+      "Parameters": {
+        "ClusterId.$": "$.cluster.ClusterId",
+        "Step": {
+          "Name": "Download",
+          "ActionOnFailure": "CONTINUE",
+          "HadoopJarStep": {
+            "Jar": "command-runner.jar",
+            "Args": [
+              "spark-submit",
+              "--deploy-mode", "cluster",
+              "--packages", "com.github.jelmerk:hnswlib-spark_4_1_2.13:${hnswlib_spark_version}",
+              "s3://${bucket}/src/download.py",
+              "--url", "${dataset_url}",
+              "--file", "${dataset_file}",
+              "--output", "s3://${bucket}/data/input/${dataset_file}"
+            ]
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "Convert",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "TerminateClusterAfterFailure" }]
+    },
+    "Convert": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:addStep.sync",
+      "Parameters": {
+        "ClusterId.$": "$.cluster.ClusterId",
+        "Step": {
+          "Name": "Convert",
+          "ActionOnFailure": "CONTINUE",
+          "HadoopJarStep": {
+            "Jar": "command-runner.jar",
+            "Args": [
+              "spark-submit",
+              "--deploy-mode", "cluster",
+              "--packages", "com.github.jelmerk:hnswlib-spark_4_1_2.13:${hnswlib_spark_version}",
+              "s3://${bucket}/src/convert.py",
+              "--input", "s3://${bucket}/data/input/${dataset_file}",
+              "--output", "glue.${database}.vectors"
+            ]
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "HnswIndex",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "TerminateClusterAfterFailure" }]
+    },
+    "HnswIndex": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:addStep.sync",
+      "Parameters": {
+        "ClusterId.$": "$.cluster.ClusterId",
+        "Step": {
+          "Name": "HnswIndex",
+          "ActionOnFailure": "CONTINUE",
+          "HadoopJarStep": {
+            "Jar": "command-runner.jar",
+            "Args": [
+              "spark-submit",
+              "--deploy-mode", "cluster",
+              "--packages", "com.github.jelmerk:hnswlib-spark_4_1_2.13:${hnswlib_spark_version}",
+              "s3://${bucket}/src/hnsw_index.py",
+              "--input", "glue.${database}.vectors",
+              "--output", "s3://${bucket}/data/hnsw_index",
+              "--m", "16",
+              "--ef", "200",
+              "--ef_construction", "200",
+              "--num_partitions", "${num_workers}",
+              "--num_threads", "${num_threads}"
+            ]
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "BruteForceIndex",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "TerminateClusterAfterFailure" }]
+    },
+    "BruteForceIndex": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:addStep.sync",
+      "Parameters": {
+        "ClusterId.$": "$.cluster.ClusterId",
+        "Step": {
+          "Name": "BruteForceIndex",
+          "ActionOnFailure": "CONTINUE",
+          "HadoopJarStep": {
+            "Jar": "command-runner.jar",
+            "Args": [
+              "spark-submit",
+              "--deploy-mode", "cluster",
+              "--packages", "com.github.jelmerk:hnswlib-spark_4_1_2.13:${hnswlib_spark_version}",
+              "s3://${bucket}/src/bruteforce_index.py",
+              "--input", "glue.${database}.vectors",
+              "--output", "s3://${bucket}/data/bruteforce_index",
+              "--num_partitions", "1",
+              "--num_threads", "1"
+            ]
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "Query",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "TerminateClusterAfterFailure" }]
+    },
+    "Query": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:addStep.sync",
+      "Parameters": {
+        "ClusterId.$": "$.cluster.ClusterId",
+        "Step": {
+          "Name": "Query",
+          "ActionOnFailure": "CONTINUE",
+          "HadoopJarStep": {
+            "Jar": "command-runner.jar",
+            "Args": [
+              "spark-submit",
+              "--deploy-mode", "cluster",
+              "--packages", "com.github.jelmerk:hnswlib-spark_4_1_2.13:${hnswlib_spark_version}",
+              "s3://${bucket}/src/query.py",
+              "--input", "glue.${database}.vectors",
+              "--model", "s3://${bucket}/data/hnsw_index",
+              "--output", "glue.${database}.query_results",
+              "--k", "10"
+            ]
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "Evaluate",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "TerminateClusterAfterFailure" }]
+    },
+    "Evaluate": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:addStep.sync",
+      "Parameters": {
+        "ClusterId.$": "$.cluster.ClusterId",
+        "Step": {
+          "Name": "Evaluate",
+          "ActionOnFailure": "CONTINUE",
+          "HadoopJarStep": {
+            "Jar": "command-runner.jar",
+            "Args": [
+              "spark-submit",
+              "--deploy-mode", "cluster",
+              "--packages", "com.github.jelmerk:hnswlib-spark_4_1_2.13:${hnswlib_spark_version}",
+              "s3://${bucket}/src/evaluate_performance.py",
+              "--input", "glue.${database}.vectors",
+              "--hnsw_model", "s3://${bucket}/data/hnsw_index",
+              "--bruteforce_model", "s3://${bucket}/data/bruteforce_index",
+              "--output", "glue.${database}.metrics",
+              "--k", "10",
+              "--fraction", "0.001",
+              "--seed", "123"
+            ]
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "TerminateCluster",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "TerminateClusterAfterFailure" }]
+    },
+    "TerminateCluster": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:terminateCluster.sync",
+      "Parameters": { "ClusterId.$": "$.cluster.ClusterId" },
+      "End": true
+    },
+    "TerminateClusterAfterFailure": {
+      "Type": "Task",
+      "Resource": "arn:${partition}:states:::elasticmapreduce:terminateCluster.sync",
+      "Parameters": { "ClusterId.$": "$.cluster.ClusterId" },
+      "ResultPath": null,
+      "Next": "Failed"
+    },
+    "Failed": {
+      "Type": "Fail",
+      "Error": "StepFailed",
+      "Cause": "A step of the workflow failed, see the execution history and the cluster logs."
+    }
+  }
+}
