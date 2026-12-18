@@ -47,4 +47,8 @@ jobs:
         run: sbt clean +publish
       - name: Summarize
         run: |
-          echo "Published \`com.github.jelmerk:$(sbt -batch -error 'print cosmetic/name')_*:$(sbt -batch -error 'print cosmetic/version')\` for Spark ${{ matrix.spark }}" >> "$GITHUB_STEP_SUMMARY"
+          { read -r name; read -r version; } < <(
+            sbt -batch -error -Dsbt.supershell=false -Dsbt.color=false 'print cosmetic/name' 'print cosmetic/version' \
+              | sed 's/\x1b\[[0-9;]*[A-Za-z]//g'
+          )
+          echo "Published \`com.github.jelmerk:${name}_*:${version}\` for Spark ${{ matrix.spark }}" >> "$GITHUB_STEP_SUMMARY"
