@@ -18,7 +18,6 @@ import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.index.IndexServerFactory
 import com.github.jelmerk.registration.{PartitionAndReplica, RegistrationServerFactory}
 import com.github.jelmerk.registration.RegistrationClient
-import com.github.jelmerk.spark.Disposable
 import com.github.jelmerk.spark.util.{IndexFiles, SerializableConfiguration}
 import org.apache.hadoop.fs.Path
 import org.apache.spark.{HashPartitioner, Partitioner, SparkContext, SparkEnv, TaskContext}
@@ -545,7 +544,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
 private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
     extends Model[TModel]
     with KnnModelParams
-    with Disposable {
+    with AutoCloseable {
 
   private[knn] val sparkSession: SparkSession
 
@@ -584,13 +583,13 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   /** @group setParam */
   def setK(value: Int): this.type = set(k, value)
 
-  def isDisposed: Boolean = servingJob.isDisposed
+  def isClosed: Boolean = servingJob.isClosed
 
   def partitionSummaries(): DataFrame
 
   private[knn] def assertServing(): Unit = {
-    if (isDisposed) {
-      throw new IllegalStateException("Model is disposed.")
+    if (isClosed) {
+      throw new IllegalStateException("Model is closed.")
     }
 
     servingJob.job.value.foreach {
@@ -604,8 +603,8 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
     }
   }
 
-  /** Disposes of the spark resources associated with this model and its copies. Afterward none of them can be used */
-  override def dispose(): Unit = servingJob.dispose()
+  /** Releases the spark resources associated with this model and its copies. Afterward none of them can be used */
+  override def close(): Unit = servingJob.close()
 
 }
 
@@ -627,13 +626,13 @@ private[knn] final class ServingJob(
     val security: TransportSecurity
 ) {
 
-  @volatile private var disposed = false
+  @volatile private var closed = false
 
-  def isDisposed: Boolean = disposed
+  def isClosed: Boolean = closed
 
-  def dispose(): Unit = {
+  def close(): Unit = {
     sparkContext.cancelJobGroup(jobGroup)
-    disposed = true
+    closed = true
   }
 }
 

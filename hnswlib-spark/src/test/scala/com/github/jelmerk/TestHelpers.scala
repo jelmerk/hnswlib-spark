@@ -4,7 +4,6 @@ import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 
-import com.github.jelmerk.spark.Disposable
 import org.apache.commons.io.FileUtils
 
 object TestHelpers extends TestHelpers
@@ -20,11 +19,11 @@ trait TestHelpers {
     }
   }
 
-  def withDisposableResource[T <: Disposable, R](model: T)(fn: T => R): R = {
+  def withResource[T <: AutoCloseable, R](resource: T)(fn: T => R): R = {
     try {
-      fn(model)
+      fn(resource)
     } finally {
-      model.dispose()
+      resource.close()
     }
   }
 }

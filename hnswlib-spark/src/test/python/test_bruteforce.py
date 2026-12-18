@@ -32,7 +32,7 @@ def test_bruteforce_index_and_query(spark: SparkSession, bruteforce: BruteForceS
 
         assert result.count() == 3
     finally:
-        model.dispose()
+        model.close()
 
 def test_hnsw_partition_summaries(spark: SparkSession, bruteforce: BruteForceSimilarity) -> None:
     items = spark.createDataFrame([
@@ -49,7 +49,7 @@ def test_hnsw_partition_summaries(spark: SparkSession, bruteforce: BruteForceSim
         assert isinstance(df, DataFrame)
         assert [row.size for row in df.collect()] == [3]
     finally:
-        model.dispose()
+        model.close()
 
 def test_bruteforce_save_and_load( tmp_path: Path, bruteforce: BruteForceSimilarity) -> None:
     bruteforce.write().overwrite().save(tmp_path.as_posix())
@@ -68,9 +68,9 @@ def test_bruteforce_save_and_load_model(spark: SparkSession, bruteforce: BruteFo
     try:
         model.write().overwrite().save(tmp_path.as_posix())
     finally:
-        model.dispose()
+        model.close()
 
-    BruteForceSimilarityModel.read().load(tmp_path.as_posix()).dispose()
+    BruteForceSimilarityModel.read().load(tmp_path.as_posix()).close()
 
 def test_bruteforce_append_to_existing_model(spark: SparkSession, bruteforce: BruteForceSimilarity, tmp_path: Path) -> None:
 
@@ -84,7 +84,7 @@ def test_bruteforce_append_to_existing_model(spark: SparkSession, bruteforce: Br
     try:
         model.write().overwrite().save(tmp_path.as_posix())
     finally:
-        model.dispose()
+        model.close()
 
     new_items = spark.createDataFrame([
         [100, Vectors.dense([0.2, 0.1])],
@@ -101,4 +101,4 @@ def test_bruteforce_append_to_existing_model(spark: SparkSession, bruteforce: Br
         result = new_model.transform(query).select(F.explode(F.col("prediction").alias("result")))
         assert result.count() == 3
     finally:
-        new_model.dispose()
+        new_model.close()

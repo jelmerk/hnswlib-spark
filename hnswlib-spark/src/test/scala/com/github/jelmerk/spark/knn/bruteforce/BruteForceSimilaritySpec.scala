@@ -45,7 +45,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         PrePartitionedInputRow(partition = 1, id = 3000000, vector = Vectors.dense(0.4300, 0.9891))
       ).toDF()
 
-      withDisposableResource(similarity.fit(indexItems)) { model =>
+      withResource(similarity.fit(indexItems)) { model =>
         val queries = Seq(QueryRow(partitions = Seq(0), id = 123, vector = Vectors.dense(0.2400, 0.3891))).toDF()
 
         val result = model
@@ -72,7 +72,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         }
         .toDF()
 
-      withDisposableResource(similarity.fit(indexItems)) { model =>
+      withResource(similarity.fit(indexItems)) { model =>
         val queries = Seq(InputRow(id = 100, vector = Vectors.dense(0.0, 0.0))).toDF()
 
         val result = model
@@ -87,7 +87,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
     "give the model the uid of the estimator" in {
       val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
 
-      withDisposableResource(bruteforce.fit(items)) { model =>
+      withResource(bruteforce.fit(items)) { model =>
         model.uid should be(bruteforce.uid)
       }
     }
@@ -112,7 +112,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
     "reject queries with a different vector type than the index" in {
       val items = Seq(InputRow(1000000, Array(0.0110f, 0.2341f))).toDF()
 
-      withDisposableResource(bruteforce.fit(items)) { model =>
+      withResource(bruteforce.fit(items)) { model =>
         val queries = Seq(InputRow(1000000, Array(0.0110, 0.2341))).toDF()
 
         the[IllegalArgumentException] thrownBy model.transform(queries) should have message
@@ -133,7 +133,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         PrePartitionedInputRow(partition = 1, id = 3000000, vector = Vectors.dense(0.4300, 0.9891))
       ).toDF()
 
-      withDisposableResource(similarity.fit(indexItems)) { model =>
+      withResource(similarity.fit(indexItems)) { model =>
         val queries = Seq(
           QueryRow(partitions = Seq(0, 0), id = 1000000, vector = Vectors.dense(0.0110, 0.2341)),
           QueryRow(partitions = Seq(0), id = 2000000, vector = Vectors.dense(0.2300, 0.3891))
@@ -158,7 +158,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000L, Vectors.dense(0.4300, 0.9891))
       ).toDF()
 
-      withDisposableResource(bruteforce.fit(items)) { model =>
+      withResource(bruteforce.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[Long, DenseVector, Double]]
@@ -180,7 +180,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow("3000000", Vectors.sparse(2, Array(0, 1), Array(0.4300, 0.9891)))
       ).toDF()
 
-      withDisposableResource(bruteforce.fit(items)) { model =>
+      withResource(bruteforce.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[String, SparseVector, Double]]
@@ -203,7 +203,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000, Array(0.4300f, 0.9891f))
       ).toDF()
 
-      withDisposableResource(bruteforce.fit(items)) { model =>
+      withResource(bruteforce.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[Int, Array[Float], Float]]
@@ -225,7 +225,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000, Array(0.4300, 0.9891))
       ).toDF()
 
-      withDisposableResource(bruteforce.fit(items)) { model =>
+      withResource(bruteforce.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[Int, Array[Double], Double]]
@@ -263,11 +263,11 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(bruteforce.fit(items)) { model =>
+        withResource(bruteforce.fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
-        withDisposableResource(BruteForceSimilarityModel.load(path)) { model =>
+        withResource(BruteForceSimilarityModel.load(path)) { model =>
           val query = InputRow(1000000, Array(0.0110f, 0.2341f))
 
           val queryItems = Seq(query).toDF()
@@ -293,7 +293,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(bruteforce.fit(items)) { model =>
+        withResource(bruteforce.fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
@@ -305,7 +305,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
           .copy(ParamMap.empty)
           .setInitialModelPath(path)
 
-        withDisposableResource(other.fit(newItems)) { model =>
+        withResource(other.fit(newItems)) { model =>
           val query = InputRow(1000000, Array(0.0110f, 0.2341f))
 
           val queryItems = Seq(query).toDF()
@@ -328,7 +328,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000L, Vectors.dense(0.4300, 0.9891))
       )
 
-      withDisposableResource(bruteforce.fit(items.toDF())) { model =>
+      withResource(bruteforce.fit(items.toDF())) { model =>
         val summaries = model.partitionSummaries().as[PartitionSummary].collect()
 
         summaries should have size bruteforce.getNumPartitions.toLong

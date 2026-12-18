@@ -59,7 +59,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         PrePartitionedInputRow(partition = 1, id = 3000000, vector = Vectors.dense(0.4300, 0.9891))
       ).toDF()
 
-      withDisposableResource(similarity.fit(indexItems)) { model =>
+      withResource(similarity.fit(indexItems)) { model =>
         val queries = Seq(QueryRow(partitions = Seq(0), id = 123, vector = Vectors.dense(0.2400, 0.3891))).toDF()
 
         val result = model
@@ -75,7 +75,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
     "fail with a clear error when the index servers have stopped" in {
       val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
 
-      withDisposableResource(hnsw.fit(items)) { model =>
+      withResource(hnsw.fit(items)) { model =>
         spark.sparkContext.cancelJobGroup(model.servingJob.jobGroup)
         Await.ready(model.servingJob.job, 1.minute)
 
@@ -85,16 +85,16 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
-    "dispose a model and its copies together" in {
+    "close a model and its copies together" in {
       val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
 
       val model = hnsw.fit(items)
       val copy  = model.copy(ParamMap.empty).setK(1)
 
-      copy.dispose()
+      copy.close()
 
-      model.isDisposed should be(true)
-      the[IllegalStateException] thrownBy model.transform(items) should have message "Model is disposed."
+      model.isClosed should be(true)
+      the[IllegalStateException] thrownBy model.transform(items) should have message "Model is closed."
     }
 
     "stop the index servers when fit is interrupted while waiting for them to register" in {
@@ -107,7 +107,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       val similarity    = hnsw.copy(ParamMap.empty).setNumPartitions(numPartitions)
 
       val fitting = new Thread(() =>
-        try similarity.fit(items).dispose()
+        try similarity.fit(items).close()
         catch { case _: InterruptedException => () }
       )
       fitting.start()
@@ -133,7 +133,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000L, Vectors.dense(0.4300, 0.9891))
       ).toDF()
 
-      withDisposableResource(hnsw.fit(items)) { model =>
+      withResource(hnsw.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[Long, DenseVector, Double]]
@@ -155,7 +155,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow("3000000", Vectors.sparse(2, Array(0, 1), Array(0.4300, 0.9891)))
       ).toDF()
 
-      withDisposableResource(hnsw.fit(items)) { model =>
+      withResource(hnsw.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[String, SparseVector, Double]]
@@ -178,7 +178,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000, Array(0.4300f, 0.9891f))
       ).toDF()
 
-      withDisposableResource(hnsw.fit(items)) { model =>
+      withResource(hnsw.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[Int, Array[Float], Float]]
@@ -200,7 +200,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000, Array(0.4300, 0.9891))
       ).toDF()
 
-      withDisposableResource(hnsw.fit(items)) { model =>
+      withResource(hnsw.fit(items)) { model =>
         val results = model
           .transform(items)
           .as[OutputRow[Int, Array[Double], Double]]
@@ -238,11 +238,11 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.fit(items)) { model =>
+        withResource(hnsw.fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
-        withDisposableResource(HnswSimilarityModel.load(path)) { model =>
+        withResource(HnswSimilarityModel.load(path)) { model =>
           val query = InputRow(1000000, Array(0.0110f, 0.2341f))
 
           val queryItems = Seq(query).toDF()
@@ -268,7 +268,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.fit(items)) { model =>
+        withResource(hnsw.fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
@@ -280,7 +280,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
           .copy(ParamMap.empty)
           .setInitialModelPath(path)
 
-        withDisposableResource(other.fit(newItems)) { model =>
+        withResource(other.fit(newItems)) { model =>
           val query = InputRow(1000000, Array(0.0110f, 0.2341f))
 
           val queryItems = Seq(query).toDF()
@@ -303,11 +303,11 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       withTempFolder { folder =>
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.fit(items)) { model =>
+        withResource(hnsw.fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
-        withDisposableResource(hnsw.copy(ParamMap.empty).setInitialModelPath(path).fit(reorderedItems)) { model =>
+        withResource(hnsw.copy(ParamMap.empty).setInitialModelPath(path).fit(reorderedItems)) { model =>
           model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(20)
         }
       }
@@ -319,7 +319,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       withTempFolder { folder =>
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.fit(items)) { model =>
+        withResource(hnsw.fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
@@ -337,7 +337,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       withTempFolder { folder =>
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
+        withResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
@@ -355,13 +355,13 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       withTempFolder { folder =>
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
+        withResource(hnsw.copy(ParamMap.empty).setPartitionCol("partition").fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
         val reloadedPath = new File(folder, "reloaded").getCanonicalPath
 
-        withDisposableResource(HnswSimilarityModel.load(path)) { model =>
+        withResource(HnswSimilarityModel.load(path)) { model =>
           model.write.overwrite().save(reloadedPath)
         }
 
@@ -373,7 +373,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         val newItems = Seq(PrePartitionedInputRow(1, 3, Array(3f, 1f))).toDF()
         val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(reloadedPath).setPartitionCol("partition")
 
-        withDisposableResource(refit.fit(newItems)) { model =>
+        withResource(refit.fit(newItems)) { model =>
           model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sorted should be(Array(1, 2))
         }
       }
@@ -385,7 +385,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       withTempFolder { folder =>
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.fit(items)) { model =>
+        withResource(hnsw.fit(items)) { model =>
           model.write.overwrite().save(path)
         }
 
@@ -399,7 +399,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         val newItems = Seq(PrePartitionedInputRow(0, 3, Array(3f, 1f))).toDF()
         val refit    = hnsw.copy(ParamMap.empty).setInitialModelPath(path).setPartitionCol("partition")
 
-        withDisposableResource(refit.fit(newItems)) { model =>
+        withResource(refit.fit(newItems)) { model =>
           model.partitionSummaries().as[PartitionSummary].collect().map(_.size).sum should be(3)
         }
       }
@@ -410,10 +410,10 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         val path = new File(folder, "model").getCanonicalPath
 
         val items = Seq(InputRow(1, Array(1f, 0f)), InputRow(2, Array(0.7f, 0.7f))).toDF()
-        withDisposableResource(hnsw.fit(items))(_.write.overwrite().save(path))
+        withResource(hnsw.fit(items))(_.write.overwrite().save(path))
 
         val refit = hnsw.copy(ParamMap.empty).setInitialModelPath(path)
-        withDisposableResource(refit.fit(Seq(InputRow(1, Array(0f, 1f))).toDF())) { model =>
+        withResource(refit.fit(Seq(InputRow(1, Array(0f, 1f))).toDF())) { model =>
           val query  = Seq(InputRow(9, Array(0f, 1f))).toDF()
           val result = model.transform(query).as[OutputRow[Int, Array[Float], Float]].head()
 
@@ -428,7 +428,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         val path       = new File(folder, "model").getCanonicalPath
         val similarity = hnsw.copy(ParamMap.empty).setNumPartitions(1)
 
-        withDisposableResource(similarity.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
+        withResource(similarity.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
 
         val legacyIndex = HnswIndex[Int, Array[Float], IntFloatArrayIndexItem, Float](
           dimensions = 2,
@@ -455,7 +455,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       withTempFolder { folder =>
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
+        withResource(hnsw.fit(Seq(InputRow(1, Array(1f, 0f))).toDF()))(_.write.overwrite().save(path))
 
         val newItems = Seq(InputRow(2, Array(0f, 1f))).toDF()
 
@@ -474,7 +474,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
     "reject a query with a different number of dimensions than the index" in {
       val items = Seq(InputRow(1, Array(1f, 0f, 0f)), InputRow(2, Array(0f, 1f, 0f))).toDF()
 
-      withDisposableResource(hnsw.fit(items)) { model =>
+      withResource(hnsw.fit(items)) { model =>
         val query = Seq(InputRow(9, Array(1f, 0f))).toDF()
 
         val exception = intercept[Exception](model.transform(query).collect())
@@ -491,7 +491,7 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         InputRow(3000000L, Vectors.dense(0.4300, 0.9891))
       )
 
-      withDisposableResource(hnsw.fit(items.toDF())) { model =>
+      withResource(hnsw.fit(items.toDF())) { model =>
         val summaries = model.partitionSummaries().as[PartitionSummary].collect()
 
         summaries should have size hnsw.getNumPartitions.toLong

@@ -40,7 +40,7 @@ class HnswSimilarityTlsSpec extends AnyWordSpec with SharedSparkContext {
       withTempFolder { folder =>
         val path = new File(folder, "model").getCanonicalPath
 
-        withDisposableResource(hnsw.fit(items)) { model =>
+        withResource(hnsw.fit(items)) { model =>
           model.transform(items).as[OutputRow[Int, Array[Float], Float]].collect().map(_.neighbors.size) should be(
             Array(2, 2, 2)
           )
@@ -48,14 +48,14 @@ class HnswSimilarityTlsSpec extends AnyWordSpec with SharedSparkContext {
           model.write.overwrite().save(path)
         }
 
-        withDisposableResource(HnswSimilarityModel.load(path)) { model =>
+        withResource(HnswSimilarityModel.load(path)) { model =>
           model.transform(items).count() should be(3)
         }
       }
     }
 
     "refuse plaintext connections to the index servers" in {
-      withDisposableResource(hnsw.fit(items)) { model =>
+      withResource(hnsw.fit(items)) { model =>
         val address = model.asInstanceOf[HnswSimilarityModelImpl[_, _, _, _]].indexAddresses.values.head
         val channel = NettyChannelBuilder.forAddress(address).usePlaintext().build()
         try {

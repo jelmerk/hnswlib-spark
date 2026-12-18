@@ -32,9 +32,22 @@ class KnnModel(JavaModel):
         assert self._java_obj is not None
         return self._call_java("partitionSummaries")
 
-    def dispose(self) -> None:
+    def close(self) -> None:
+        """
+        Releases the spark resources associated with this model and its copies. Afterward none of them can be used.
+        """
         assert self._java_obj is not None
-        return self._java_obj.dispose()
+        self._java_obj.close()
+
+    def isClosed(self) -> bool:
+        assert self._java_obj is not None
+        return self._java_obj.isClosed()
+
+    def __enter__(self) -> "KnnModel":
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self.close()
 
 
 # noinspection PyPep8Naming
