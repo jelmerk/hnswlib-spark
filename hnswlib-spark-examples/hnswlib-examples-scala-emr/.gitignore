@@ -1,0 +1,11 @@
+target/
+project/target/
+project/project/
+.bsp/
+.metals/
+.bloop/
+.vscode/
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars

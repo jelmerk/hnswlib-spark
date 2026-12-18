@@ -1,0 +1,2 @@
+region    = "eu-west-1"
+subnet_id = "subnet-0123456789abcdef0"
