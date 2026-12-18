@@ -1,5 +1,7 @@
 package com.github.jelmerk.examples.emr
 
+import scala.util.Using
+
 import com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarity
 import org.apache.spark.sql.SparkSession
 
@@ -17,11 +19,8 @@ object BruteForceIndex {
       .setNumPartitions(arguments.int("num_partitions"))
       .setNumThreads(arguments.int("num_threads"))
 
-    val model = bruteForce.fit(spark.table(arguments("input")))
-    try {
+    Using.resource(bruteForce.fit(spark.table(arguments("input")))) { model =>
       model.write.overwrite().save(arguments("output"))
-    } finally {
-      model.dispose()
     }
 
     spark.stop()

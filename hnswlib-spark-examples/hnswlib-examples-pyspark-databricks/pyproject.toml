@@ -5,7 +5,7 @@ description = "Builds, queries and evaluates an hnswlib-spark index on Databrick
 requires-python = "==3.12.*"
 dependencies = [
     "ipykernel",
-    "hnswlib-spark==2.0.0b9",
+    "hnswlib-spark==2.0.0",
 ]
 
 [dependency-groups]

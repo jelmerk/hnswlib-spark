@@ -13,8 +13,7 @@ def main(spark: SparkSession):
     parser.add_argument("--k", type=int)
     args = parser.parse_args()
 
-    model = HnswSimilarityModel.read().load(args.model)
-    try:
+    with HnswSimilarityModel.read().load(args.model) as model:
         model.setK(args.k)
 
         query_items = spark.read.table(args.input)
@@ -31,8 +30,6 @@ def main(spark: SparkSession):
         )
 
         results.writeTo(args.output).createOrReplace()
-    finally:
-        model.dispose()
 
 
 if __name__ == "__main__":

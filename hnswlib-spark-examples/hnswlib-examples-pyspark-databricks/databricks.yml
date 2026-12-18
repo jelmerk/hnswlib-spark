@@ -29,7 +29,7 @@ variables:
     type: complex
     default:
       - maven:
-          coordinates: com.github.jelmerk:hnswlib-spark_4_1_2.13:2.0.0-beta.9
+          coordinates: com.github.jelmerk:hnswlib-spark_4_1_2.13:2.0.0
 
 targets:
   dev:

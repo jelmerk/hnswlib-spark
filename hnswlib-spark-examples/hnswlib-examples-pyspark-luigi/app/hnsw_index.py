@@ -27,12 +27,8 @@ def main(spark: SparkSession):
 
     index_items = spark.read.parquet(args.input)
 
-    model = hnsw.fit(index_items)
-
-    model.write().overwrite().save(args.output)
-
-    # you need to destroy the model or the index tasks running in the background will prevent spark from shutting down
-    model.dispose()
+    with hnsw.fit(index_items) as model:
+        model.write().overwrite().save(args.output)
 
 if __name__ == '__main__':
     main(SparkSession.builder.getOrCreate())

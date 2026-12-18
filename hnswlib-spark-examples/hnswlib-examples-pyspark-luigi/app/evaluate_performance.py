@@ -21,25 +21,25 @@ def main(spark: SparkSession):
 
     sample_query_items = spark.read.parquet(args.input).sample(False, args.fraction, args.seed)
 
-    hnsw_model = HnswSimilarityModel.read().load(args.hnsw_model)
-    hnsw_model.setK(args.k)
-    hnsw_model.setPredictionCol('approximate')
+    with (
+        HnswSimilarityModel.read().load(args.hnsw_model) as hnsw_model,
+        BruteForceSimilarityModel.read().load(args.bruteforce_model) as bruteforce_model,
+    ):
+        hnsw_model.setK(args.k)
+        hnsw_model.setPredictionCol('approximate')
 
-    bruteforce_model = BruteForceSimilarityModel.read().load(args.bruteforce_model)
-    bruteforce_model.setK(args.k)
-    bruteforce_model.setPredictionCol('exact')
+        bruteforce_model.setK(args.k)
+        bruteforce_model.setPredictionCol('exact')
 
-    pipeline = PipelineModel(stages=[hnsw_model, bruteforce_model])
+        pipeline = PipelineModel(stages=[hnsw_model, bruteforce_model])
 
-    sample_results = pipeline.transform(sample_query_items)
+        sample_results = pipeline.transform(sample_query_items)
 
-    evaluator = KnnSimilarityEvaluator(approximateNeighborsCol='approximate', exactNeighborsCol='exact')
+        evaluator = KnnSimilarityEvaluator(approximateNeighborsCol='approximate', exactNeighborsCol='exact')
 
-    accuracy = evaluator.evaluate(sample_results)
+        accuracy = evaluator.evaluate(sample_results)
 
-    spark.createDataFrame([[accuracy]], ['accuracy']).coalesce(1).write.mode('overwrite').option('header', 'true').csv(args.output)
-    hnsw_model.dispose()
-    bruteforce_model.dispose()
+        spark.createDataFrame([[accuracy]], ['accuracy']).coalesce(1).write.mode('overwrite').option('header', 'true').csv(args.output)
 
 
 if __name__ == '__main__':

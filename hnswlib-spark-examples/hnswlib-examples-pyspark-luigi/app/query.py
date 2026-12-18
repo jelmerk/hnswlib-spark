@@ -13,17 +13,14 @@ def main(spark: SparkSession):
 
     args = parser.parse_args()
 
-    model = HnswSimilarityModel.read().load(args.model)
-    model.setK(args.k)
+    with HnswSimilarityModel.read().load(args.model) as model:
+        model.setK(args.k)
 
-    query_items = spark.read.parquet(args.input)
+        query_items = spark.read.parquet(args.input)
 
-    results = model.transform(query_items)
+        results = model.transform(query_items)
 
-    results.write.mode('overwrite').json(args.output)
-
-    # you need to destroy the model or the index tasks running in the background will prevent spark from shutting down
-    model.dispose()
+        results.write.mode('overwrite').json(args.output)
 
 
 if __name__ == '__main__':

@@ -36,11 +36,8 @@ hnsw = HnswSimilarity(
     distanceFunction='cosine'
 )
 
-model = hnsw.fit(items)
-
-model.transform(items).write.saveAsTable("results")
-
-model.dispose()
+with hnsw.fit(items) as model:
+    model.transform(items).write.saveAsTable("results")
 ```
 {% endtab %}
 
@@ -69,10 +66,14 @@ val hnsw = new HnswSimilarity()
 
 val model = hnsw.fit(items)
 
-model.transform(items).write.saveAsTable("results")
-
-model.dispose()
+try {
+  model.transform(items).write.saveAsTable("results")
+} finally {
+  model.close()
+}
 ```
+
+On Scala 2.13 you can use `scala.util.Using.resource(hnsw.fit(items)) { model => ... }` instead.
 {% endtab %}
 
 {% endtabs %}

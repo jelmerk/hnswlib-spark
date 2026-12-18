@@ -29,7 +29,7 @@ variable "emr_release_label" {
 variable "hnswlib_spark_version" {
   description = "Version of hnswlib-spark installed on the cluster"
   type        = string
-  default     = "2.0.0-beta.9"
+  default     = "2.0.0"
 }
 
 variable "primary_instance_type" {

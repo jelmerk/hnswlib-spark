@@ -149,18 +149,18 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "awswrangler" },
-    { name = "hnswlib-spark", specifier = "==2.0.0b9" },
+    { name = "hnswlib-spark", specifier = "==2.0.0" },
     { name = "ipykernel" },
     { name = "pyspark", extras = ["ml"], specifier = "==4.1.3" },
 ]
 
 [[package]]
 name = "hnswlib-spark"
-version = "2.0.0b9"
+version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9b/59/fcd580fadcd9c912cfcbc049bd7e0488d6aab4d60b8618a061e82937dfa7/hnswlib_spark-2.0.0b9.tar.gz", hash = "sha256:f1b8e191055a7a1c9ba6d040d0a8879597222d688130cf58373b91f23421206d", size = 6049, upload-time = "2026-12-17T23:05:37.254Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/18/ad/81124bb2fb62fa0a49f11cd5ec2841cb83ac28d68a5b0ec6cf6bc7325ffb/hnswlib_spark-2.0.0.tar.gz", hash = "sha256:99dd9c3bd6bcba96746c5875a4e3c433aa1f9c0ea29b0f67ea4fd6b7c34d2d23", size = 6178, upload-time = "2026-12-18T13:42:54.182Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/44/3c/5eef2fd517eb1f6c6db083dffd945a4678c26fb1560bdbb04b0a1683b20a/hnswlib_spark-2.0.0b9-py3-none-any.whl", hash = "sha256:b9dae59c6a41c989dcab9f59ff18827295ef4f5c7de6e5f2d9e99bb5646439ae", size = 9671, upload-time = "2026-12-17T23:05:36.173Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/ef/8f7850ca60a95b021e3c660844d7bdc6774f2090c84037fd33165dcc70a1/hnswlib_spark-2.0.0-py3-none-any.whl", hash = "sha256:70e60e5b1c700afeea3a1d4e96e65e47f4eb87094d7b75b08588b1e5fa71c9cc", size = 9762, upload-time = "2026-12-18T13:42:53.473Z" },
 ]
 
 [[package]]

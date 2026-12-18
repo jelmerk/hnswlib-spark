@@ -1,5 +1,7 @@
 package com.github.jelmerk.examples.emr
 
+import scala.util.Using
+
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions.{col, posexplode}
@@ -11,8 +13,7 @@ object Query {
     val arguments = Args(args)
     val spark     = SparkSession.builder().getOrCreate()
 
-    val model = HnswSimilarityModel.read.load(arguments("model"))
-    try {
+    Using.resource(HnswSimilarityModel.read.load(arguments("model"))) { model =>
       model
         .setK(arguments.int("k"))
         .transform(spark.table(arguments("input")))
@@ -25,8 +26,6 @@ object Query {
         )
         .writeTo(arguments("output"))
         .createOrReplace()
-    } finally {
-      model.dispose()
     }
 
     spark.stop()

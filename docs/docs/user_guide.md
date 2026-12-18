@@ -126,7 +126,8 @@ After fitting the model, the Spark UI will show running tasks even after the fit
 ![image]({{ site.baseurl }}/assets/images/job_group.png)
 
 Each task reserves 2 cores (as set by numThreads) and retains cluster resources until the model is explicitly released 
-by calling `dispose()` on the model.
+by calling `close()` on the model. Models are `AutoCloseable`, so in Python you can use them in a `with` block and in
+Scala 2.13 with `scala.util.Using`.
 
 Each task starts a gRPC service for querying the index and registers itself with the driver once the service is running. 
 The fit method completes when all partitions are registered, but the tasks continue running in the background.

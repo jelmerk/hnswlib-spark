@@ -22,11 +22,8 @@ def main(spark: SparkSession):
 
     index_items = spark.read.table(args.input)
 
-    model = bruteforce.fit(index_items)
-    try:
+    with bruteforce.fit(index_items) as model:
         model.write().overwrite().save(args.output)
-    finally:
-        model.dispose()
 
 
 if __name__ == "__main__":

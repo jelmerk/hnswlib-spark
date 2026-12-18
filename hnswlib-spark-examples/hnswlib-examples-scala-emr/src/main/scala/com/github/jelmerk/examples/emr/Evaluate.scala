@@ -1,5 +1,7 @@
 package com.github.jelmerk.examples.emr
 
+import scala.util.Using
+
 import com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarityModel
 import com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel
@@ -19,9 +21,10 @@ object Evaluate {
       .table(arguments("input"))
       .sample(withReplacement = false, arguments.double("fraction"), arguments.int("seed"))
 
-    val hnswModel       = HnswSimilarityModel.read.load(arguments("hnsw_model"))
-    val bruteForceModel = BruteForceSimilarityModel.read.load(arguments("bruteforce_model"))
-    try {
+    Using.resources(
+      HnswSimilarityModel.read.load(arguments("hnsw_model")),
+      BruteForceSimilarityModel.read.load(arguments("bruteforce_model"))
+    ) { (hnswModel, bruteForceModel) =>
       hnswModel.setK(k).setPredictionCol("approximate")
       bruteForceModel.setK(k).setPredictionCol("exact")
 
@@ -33,9 +36,6 @@ object Evaluate {
         .evaluate(results)
 
       Seq((k, accuracy)).toDF("k", "accuracy").writeTo(arguments("output")).createOrReplace()
-    } finally {
-      hnswModel.dispose()
-      bruteForceModel.dispose()
     }
 
     spark.stop()
