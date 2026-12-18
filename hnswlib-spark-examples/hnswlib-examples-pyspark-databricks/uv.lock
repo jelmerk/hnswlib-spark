@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [manifest]
@@ -482,7 +482,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hnswlib-spark", specifier = "==2.0.0b7" },
+    { name = "hnswlib-spark", specifier = "==2.0.0b9" },
     { name = "ipykernel" },
 ]
 
@@ -491,11 +491,11 @@ dev = [{ name = "databricks-connect", specifier = "~=18.2.0" }]
 
 [[package]]
 name = "hnswlib-spark"
-version = "2.0.0b7"
+version = "2.0.0b9"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/39/ad/6137e72ad7e79812a12a1f3da69ea8f963a51b2410740f271793fc3560e8/hnswlib_spark-2.0.0b7.tar.gz", hash = "sha256:8edd48eb34373165e2d1f8d09e1ba2f8e55b29f6316840423c72a6dec12057af", size = 6068, upload-time = "2026-12-15T15:31:02.258Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/59/fcd580fadcd9c912cfcbc049bd7e0488d6aab4d60b8618a061e82937dfa7/hnswlib_spark-2.0.0b9.tar.gz", hash = "sha256:f1b8e191055a7a1c9ba6d040d0a8879597222d688130cf58373b91f23421206d", size = 6049, upload-time = "2026-12-17T23:05:37.254Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/2f/ef904b2a5f0e8255c253496e2b1668228a27fb219a1a511419e6ec139b01/hnswlib_spark-2.0.0b7-py3-none-any.whl", hash = "sha256:14e81be8e0d55bcd095bffa46d8fb2d15f60b2ac762789a610202fd7c7794d2c", size = 9673, upload-time = "2026-12-15T15:31:01.592Z" },
+    { url = "https://files.pythonhosted.org/packages/44/3c/5eef2fd517eb1f6c6db083dffd945a4678c26fb1560bdbb04b0a1683b20a/hnswlib_spark-2.0.0b9-py3-none-any.whl", hash = "sha256:b9dae59c6a41c989dcab9f59ff18827295ef4f5c7de6e5f2d9e99bb5646439ae", size = 9671, upload-time = "2026-12-17T23:05:36.173Z" },
 ]
 
 [[package]]
