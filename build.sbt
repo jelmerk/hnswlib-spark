@@ -23,6 +23,7 @@ ThisBuild / fork := true
 ThisBuild / Test / parallelExecution := false
 
 ThisBuild / dynverSonatypeSnapshots := true
+ThisBuild / dynverSeparator         := "-"
 
 ThisBuild / javaOptions := Seq(
   "--add-opens=java.base/java.lang=ALL-UNNAMED",
@@ -103,7 +104,10 @@ lazy val publishSettings = Seq(
     sys.env.getOrElse("NEXUS_USER", ""),
     sys.env.getOrElse("NEXUS_PASSWORD", "")
   ),
-  publishTo           := sonatypePublishToBundle.value,
+  publishTo := {
+    if (isSnapshot.value) Some("central-snapshots" at "https://central.sonatype.com/repository/maven-snapshots/")
+    else sonatypePublishToBundle.value
+  },
   sonatypeSessionName := s"[sbt-sonatype] ${name.value} ${version.value}"
 )
 
