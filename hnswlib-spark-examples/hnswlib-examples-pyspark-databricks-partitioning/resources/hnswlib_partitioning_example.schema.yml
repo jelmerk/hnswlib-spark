@@ -1,0 +1,6 @@
+resources:
+  schemas:
+    hnswlib_partitioning:
+      catalog_name: ${var.catalog}
+      name: hnswlib_partitioning_example
+      comment: Tables created by the hnswlib-spark partitioning example

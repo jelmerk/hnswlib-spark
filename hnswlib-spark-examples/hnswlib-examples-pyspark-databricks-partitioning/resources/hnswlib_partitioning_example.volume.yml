@@ -1,0 +1,7 @@
+resources:
+  volumes:
+    models:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.hnswlib_partitioning.name}
+      name: models
+      comment: Partitioner and knn indices created by the hnswlib-spark partitioning example

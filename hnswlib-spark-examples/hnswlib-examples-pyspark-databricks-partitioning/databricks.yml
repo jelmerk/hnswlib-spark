@@ -1,0 +1,42 @@
+bundle:
+  name: hnswlib_partitioning_example
+
+include:
+  - resources/*.yml
+  - "*.local.yml"
+
+variables:
+  catalog:
+    description: Unity Catalog catalog in which the example schema is created
+    default: main
+  node_type_id:
+    description: Instance type of the driver and workers
+    default: i3.2xlarge
+  num_workers:
+    description: Number of workers
+    default: 8
+  num_partitions:
+    description: Number of index partitions
+    default: 16
+  num_threads:
+    description: Cores used by each index partition, num_partitions times num_threads must fit on the workers
+    default: 3
+  num_vectors:
+    description: Number of Deep1B vectors to index, at most 1000000000
+    default: 10000000
+  num_queries:
+    description: Number of Deep1B queries to evaluate with, at most 10000
+    default: 1000
+  probe_settings:
+    description: Comma separated partition probe settings to evaluate, fixed:<numProbe> or adaptive:<probeEpsilon>
+    default: fixed:1,fixed:2,fixed:4,fixed:8,adaptive:0.05,adaptive:0.1,adaptive:0.2
+  dataset_url:
+    description: Location of the Deep1B files
+    default: https://storage.yandexcloud.net/yandex-research/ann-datasets/DEEP
+  hnswlib_version:
+    description: Version of the hnswlib-spark snapshot to install, as reported by the publish snapshot workflow
+
+targets:
+  dev:
+    mode: development
+    default: true
