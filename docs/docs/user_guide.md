@@ -178,50 +178,86 @@ k items from the combined result list.
 ## Pre-partitioning
 
 Querying many shards can be expensive. To optimize, co-locate nearby items in the same index and skip irrelevant shards during querying. 
-Use a partitioning algorithm to assign each item a partition, represented as an integer column in the input dataset (`partition` in the example).
+Each item is assigned a partition, represented as an integer column in the input dataset (`partition` in the example).
+Each query includes a column with an array of partitions to query (`partitions` in the example).
 
-The queries DataFrame should include a column with an array of partitions to query (`partitions` in the example).
-
-{: .warning }
-Ensure custom partitions are balanced, with roughly equal sizes.
+`BalancedPartitioner` computes both columns. It clusters the items into many small clusters and packs those into
+`numPartitions` partitions of roughly equal size, keeping clusters that border each other in the same partition.
+`assignItems` adds the partition to the items, and `transform` adds the partitions to query to the queries.
 
 {% tabs example_3 %}
 
 {% tab example_3 python %}
 ```python
 from pyspark_hnsw.knn import HnswSimilarity
+from pyspark_hnsw.partitioning import BalancedPartitioner
+
+partitioner = BalancedPartitioner(
+    featuresCol='features',
+    distanceFunction='cosine',
+    numPartitions=2,
+)
+
+partitioner_model = partitioner.fit(items)
 
 hnsw = HnswSimilarity(
     identifierCol='id',
     featuresCol='features',
+    distanceFunction='cosine',
     partitionCol='partition', # column that contains the partition index items will be assigned to
     queryPartitionsCol='partitions', # column that contains the partitions that will be queried for a query
     numPartitions=2,
     numThreads=2,
 )
 
-model = hnsw.fit(items)
+model = hnsw.fit(partitioner_model.assignItems(items))
+
+model.transform(partitioner_model.transform(queries))
 ```
 {% endtab %}
 
 {% tab example_3 scala %}
 ```scala
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
+import com.github.jelmerk.spark.partitioning.BalancedPartitioner
+
+val partitioner = new BalancedPartitioner()
+  .setFeaturesCol("features")
+  .setDistanceFunction("cosine")
+  .setNumPartitions(2)
+
+val partitionerModel = partitioner.fit(items)
 
 val hnsw = new HnswSimilarity()
   .setIdentifierCol("id")
   .setFeaturesCol("features")
-  .setPartitionCol("partitions") // column that contains the partition index items will be assigned to 
+  .setDistanceFunction("cosine")
+  .setPartitionCol("partition") // column that contains the partition index items will be assigned to
   .setQueryPartitionsCol("partitions") // column that contains the partitions that will be queried for a query
   .setNumPartitions(2)
   .setNumThreads(2)
-  
 
-val model = hnsw.fit(items)
+val model = hnsw.fit(partitionerModel.assignItems(items))
+
+model.transform(partitionerModel.transform(queries))
 ```
 {% endtab %}
 
 {% endtabs %}
+
+The partitioner supports the `euclidean`, `cosine` and `inner-product` distance functions. `inner-product` assumes
+vectors of unit length.
+
+The number of partitions a query searches is controlled on the partitioner model:
+
+- `probeStrategy='fixed'` searches the `numProbe` nearest partitions.
+- `probeStrategy='adaptive'` (default) searches every partition whose nearest cluster is within `1 + probeEpsilon`
+  times the distance to the query's nearest cluster, and at least `minProbe` and at most `maxProbe` partitions.
+
+To measure how many true neighbors the selected partitions hold, fit a `BruteForceSimilarity` on the partitioned items
+and compare its results with and without `queryPartitionsCol` using `KnnSimilarityEvaluator`.
+
+You can also compute the partitions yourself. In that case, ensure the partitions are balanced, with roughly equal sizes.
 
 ## Replicating indices
 

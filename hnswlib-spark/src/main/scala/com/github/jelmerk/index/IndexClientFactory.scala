@@ -225,7 +225,7 @@ class IndexClient[TId, TVector, TDistance](
         result   <- response.results
       } yield idCodec.decode(result.getId) -> distanceCodec.decode(result.getDistance)
 
-      val results = topK(allResults, k).map { case (id, distance) => Row(id, distance) }
+      val results = IndexClient.topK(allResults, k).map { case (id, distance) => Row(id, distance) }
 
       val n      = row.length
       val values = Array.ofDim[Any](n + 1)
@@ -239,11 +239,21 @@ class IndexClient[TId, TVector, TDistance](
       new GenericRow(values)
     }
   }
+}
 
-  private def topK(allResults: Seq[(TId, TDistance)], k: Int): Seq[(TId, TDistance)] = {
+private[index] object IndexClient {
+
+  def topK[TId, TDistance](allResults: Seq[(TId, TDistance)], k: Int)(implicit
+      distanceOrdering: Ordering[TDistance]
+  ): Seq[(TId, TDistance)] = {
+    val closest = mutable.HashMap.empty[TId, TDistance]
+    allResults.foreach { case (id, distance) =>
+      if (closest.get(id).forall(distanceOrdering.lt(distance, _))) closest.update(id, distance)
+    }
+
     val byDistance = distanceOrdering.on[(TId, TDistance)](_._2)
     val pq         = mutable.PriorityQueue[(TId, TDistance)]()(byDistance)
-    allResults.foreach { case (id, distance) =>
+    closest.foreach { case (id, distance) =>
       if (pq.size < k) pq.enqueue((id, distance))
       else
         pq.headOption.foreach { case (_, biggestDistance) =>

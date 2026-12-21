@@ -1,0 +1,83 @@
+import random
+from pathlib import Path
+
+from pyspark.ml.linalg import Vectors
+from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import functions as F
+
+from pyspark_hnsw.knn import HnswSimilarity
+from pyspark_hnsw.partitioning import BalancedPartitioner, BalancedPartitionerModel
+
+
+def items(spark: SparkSession) -> DataFrame:
+    rng = random.Random(42)
+    centers = [[rng.gauss(0, 10) for _ in range(8)] for _ in range(4)]
+    rows = [
+        [i, Vectors.dense([c + rng.gauss(0, 1) for c in centers[i % 4]])]
+        for i in range(400)
+    ]
+    return spark.createDataFrame(rows, ["id", "features"])
+
+
+def partitioner() -> BalancedPartitioner:
+    return BalancedPartitioner(
+        numPartitions=2,
+        numFineClusters=16,
+        distanceFunction="euclidean",
+        seed=1,
+    )
+
+
+def test_assign_items_and_route_queries(spark: SparkSession) -> None:
+    df = items(spark)
+    model = partitioner().fit(df)
+
+    counts = {
+        row["partition"]: row["count"]
+        for row in model.assignItems(df).groupBy("partition").count().collect()
+    }
+    assert set(counts) == {0, 1}
+    assert max(counts.values()) <= 210
+
+    routed = model.setProbeStrategy("fixed").setNumProbe(1).transform(df)
+    assert routed.where(F.size("partitions") != 1).count() == 0
+
+    sizes = {row["partition"]: row["numItems"] for row in model.partitionSizes().collect()}
+    assert sizes == counts
+    assert model.numPartitions == 2
+
+
+def test_partitions_can_be_used_by_hnsw(spark: SparkSession) -> None:
+    df = items(spark)
+    model = partitioner().fit(df)
+
+    hnsw = HnswSimilarity(
+        identifierCol="id",
+        featuresCol="features",
+        distanceFunction="euclidean",
+        numPartitions=2,
+        numThreads=1,
+        k=5,
+        partitionCol="partition",
+        queryPartitionsCol="partitions",
+    )
+
+    with hnsw.fit(model.assignItems(df)) as index:
+        result = index.transform(model.transform(df.limit(5)))
+        assert result.where(F.size("prediction") != 5).count() == 0
+
+
+def test_save_and_load(spark: SparkSession, tmp_path: Path) -> None:
+    df = items(spark)
+    model = partitioner().fit(df).setNumProbe(2)
+
+    model.write().overwrite().save(tmp_path.as_posix())
+    loaded = BalancedPartitionerModel.load(tmp_path.as_posix())
+
+    assert isinstance(loaded, BalancedPartitionerModel)
+    assert loaded.getNumProbe() == 2
+    assert loaded.getDistanceFunction() == "euclidean"
+    assert (
+        loaded.assignItems(df).select("partition").collect()
+        == model.assignItems(df).select("partition").collect()
+    )
