@@ -135,9 +135,9 @@ lazy val uberJar = (project in file("hnswlib-spark"))
     Test / unmanagedSourceDirectories += baseDirectory.value / "src" / "test" / "python",
     Test / envVars += "SPARK_TESTING" -> "1",
     Compile / doc / scalacOptions ++= Seq(
-      // it's not easy to make generated proto code protected so just exclude it
+      // generated proto code, and spark package objects that scaladoc picks up from the classpath
       "-skip-packages",
-      "com.github.jelmerk.index:com.github.jelmerk.registration",
+      "com.github.jelmerk.index:com.github.jelmerk.registration:org",
       "-doc-footer",
       s"Hnswlib spark v.${version.value}"
     ),

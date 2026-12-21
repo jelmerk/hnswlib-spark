@@ -8,12 +8,12 @@ import java.util.Base64
   * @param value
   *   the secret value of the token
   */
-final case class BearerToken(value: String) {
+private[jelmerk] final case class BearerToken(value: String) {
 
   override def toString: String = "BearerToken(****)"
 }
 
-object BearerToken {
+private[jelmerk] object BearerToken {
 
   private val random = new SecureRandom()
 

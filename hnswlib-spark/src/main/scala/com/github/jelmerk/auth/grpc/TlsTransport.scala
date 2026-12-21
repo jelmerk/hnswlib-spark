@@ -7,7 +7,7 @@ import com.github.jelmerk.auth.TlsCertificate
 import io.grpc.netty.{GrpcSslContexts, NettyChannelBuilder, NettyServerBuilder}
 
 /** Encrypts gRPC calls with a [[TlsCertificate]], or leaves them in plaintext when there is none. */
-object TlsTransport {
+private[jelmerk] object TlsTransport {
 
   /** Configures a server to accept only TLS connections that use the certificate. */
   def configureServer(builder: NettyServerBuilder, tls: Option[TlsCertificate]): NettyServerBuilder =

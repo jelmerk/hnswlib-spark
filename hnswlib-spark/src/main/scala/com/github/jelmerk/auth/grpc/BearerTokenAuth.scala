@@ -8,7 +8,7 @@ import com.github.jelmerk.auth.BearerToken
 import io.grpc.{CallCredentials, Metadata, ServerCall, ServerCallHandler, ServerInterceptor, Status}
 
 /** Sends and checks bearer tokens as the authorization header of gRPC calls. */
-object BearerTokenAuth {
+private[jelmerk] object BearerTokenAuth {
 
   private[grpc] val authorizationKey = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER)
 

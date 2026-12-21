@@ -19,7 +19,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
   * @param tls
   *   certificate that encrypts the calls, if they are encrypted
   */
-final case class TransportSecurity(token: BearerToken, tls: Option[TlsCertificate])
+private[jelmerk] final case class TransportSecurity(token: BearerToken, tls: Option[TlsCertificate])
 
 /** Self-signed certificate and its private key, both PEM encoded.
   *
@@ -28,12 +28,12 @@ final case class TransportSecurity(token: BearerToken, tls: Option[TlsCertificat
   * @param privateKeyPem
   *   the PKCS #8 private key
   */
-final case class TlsCertificate(certificatePem: String, privateKeyPem: String) {
+private[jelmerk] final case class TlsCertificate(certificatePem: String, privateKeyPem: String) {
 
   override def toString: String = "TlsCertificate(****)"
 }
 
-object TlsCertificate {
+private[jelmerk] object TlsCertificate {
 
   /** Host name the certificate is issued for. */
   val hostName: String = "hnswlib-index"
