@@ -8,16 +8,9 @@ package com.github.jelmerk.spark.partitioning
   *   dimensionality of each centroid
   * @param values
   *   the centroid values, centroid c occupies indices `c * dimensions until (c + 1) * dimensions`
-  * @param indexBytes
-  *   a serialized [[CentroidIndex]] over the centroids. Without it nearest centroids are found by comparing with every
-  *   centroid
   */
-private[partitioning] final class Centroids(
-    val numClusters: Int,
-    val dimensions: Int,
-    val values: Array[Double],
-    val indexBytes: Option[Array[Byte]] = None
-) extends Serializable {
+private[partitioning] final class Centroids(val numClusters: Int, val dimensions: Int, val values: Array[Double])
+    extends Serializable {
 
   if (values.length != numClusters * dimensions) {
     throw new IllegalArgumentException("Centroid values do not match the number of clusters.")
@@ -34,12 +27,6 @@ private[partitioning] final class Centroids(
     }
     sum
   }
-
-  @transient private lazy val index: Option[CentroidIndex.Index] = indexBytes.map(CentroidIndex.load)
-
-  def hasIndex: Boolean = indexBytes.isDefined
-
-  def withIndex(): Centroids = new Centroids(numClusters, dimensions, values, Some(CentroidIndex.build(this)))
 
   def centroid(cluster: Int): Array[Double] =
     java.util.Arrays.copyOfRange(values, cluster * dimensions, (cluster + 1) * dimensions)
@@ -65,28 +52,7 @@ private[partitioning] final class Centroids(
   }
 
   /** The nearest and second nearest centroid. The second nearest is -1 when there is only one centroid. */
-  def nearestTwo(vector: Array[Double]): (Int, Int) = index match {
-    case Some(centroidIndex) =>
-      checkDimensions(vector)
-      val (clusters, _) = CentroidIndex.nearest(centroidIndex, vector, 2)
-      (clusters(0), if (clusters.length > 1) clusters(1) else -1)
-    case None => exactNearestTwo(vector)
-  }
-
-  def nearest(vector: Array[Double]): Int = nearestTwo(vector)._1
-
-  /** The k nearest clusters to the vector and their squared distances, nearest first. */
-  def nearestClusters(vector: Array[Double], k: Int): (Array[Int], Array[Double]) = index match {
-    case Some(centroidIndex) =>
-      checkDimensions(vector)
-      CentroidIndex.nearest(centroidIndex, vector, k)
-    case None =>
-      val distances = squaredDistances(vector)
-      val clusters  = Routing.sortedClusters(distances).take(k)
-      (clusters, clusters.map(distances(_)))
-  }
-
-  private def exactNearestTwo(vector: Array[Double]): (Int, Int) = {
+  def nearestTwo(vector: Array[Double]): (Int, Int) = {
     val distances = squaredDistances(vector)
     var first     = -1
     var second    = -1
@@ -103,6 +69,8 @@ private[partitioning] final class Centroids(
     (first, second)
   }
 
+  def nearest(vector: Array[Double]): Int = nearestTwo(vector)._1
+
   private def checkDimensions(vector: Array[Double]): Unit =
     if (vector.length != dimensions) {
       throw new IllegalArgumentException(
@@ -113,7 +81,7 @@ private[partitioning] final class Centroids(
 
 private[partitioning] object Centroids {
 
-  def apply(centroids: Seq[Array[Double]], indexBytes: Option[Array[Byte]] = None): Centroids = {
+  def apply(centroids: Seq[Array[Double]]): Centroids = {
     val dimensions = centroids.headOption
       .map(_.length)
       .getOrElse(throw new IllegalArgumentException("At least one centroid is required."))
@@ -124,7 +92,7 @@ private[partitioning] object Centroids {
       }
       System.arraycopy(centroid, 0, values, c * dimensions, dimensions)
     }
-    new Centroids(centroids.size, dimensions, values, indexBytes)
+    new Centroids(centroids.size, dimensions, values)
   }
 
   def dot(a: Array[Double], b: Array[Double]): Double = {

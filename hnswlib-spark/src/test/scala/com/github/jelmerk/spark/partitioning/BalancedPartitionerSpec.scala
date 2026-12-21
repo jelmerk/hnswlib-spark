@@ -78,8 +78,8 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "compute fine clusters in two levels and find nearest clusters with an index" in {
-      indexedModel.centroids.hasIndex should be(true)
-      indexedModel.centroids.numClusters should be(64 +- 16)
+      indexedModel.centroidIndex.approximate should be(true)
+      indexedModel.centroidIndex.numClusters should be(64 +- 16)
       partitionCounts(indexedModel.assignItems(items)).values.max.toDouble should be <= capacity
       routingRecall(indexedModel) should be >= 0.95
     }
@@ -103,11 +103,11 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "save and load a model" in {
-      saveAndLoad(model).centroids.hasIndex should be(false)
+      saveAndLoad(model).centroidIndex.approximate should be(false)
     }
 
     "save and load a model with a centroid index" in {
-      saveAndLoad(indexedModel).centroids.hasIndex should be(true)
+      saveAndLoad(indexedModel).centroidIndex.approximate should be(true)
     }
 
     "produce partitions an hnsw index can be built and queried with" in {

@@ -128,10 +128,12 @@ evaluation (section 9) varies clusters per shard from 16 to 1,024, and the defau
 One pass over all N items, with the fine centroids broadcast to the executors:
 
 - For each item, find its two nearest centroids, `c₁` and `c₂`.
-  - Up to `centroidIndexThreshold` clusters (default 4,096), compare with every centroid.
-  - Above it, search an HNSW index over the centroids (m = 16, efConstruction = 200, ef = 128). The driver builds the
-    index once and broadcasts it in serialized form, and it is saved with the model. Every executor and every later
-    use of the model therefore searches the same index, so items and queries are assigned consistently.
+  - Search an index over the centroids. Up to `centroidIndexThreshold` clusters (default 4,096) it is a brute force
+    index, above it an HNSW index (m = 16, efConstruction = 200, ef = 128). Both have the same interface, so the rest
+    of the code doesn't depend on which one is used.
+  - The driver builds the index once and broadcasts it as bytes, and the same bytes are saved with the model. Every
+    executor and every later use of the model therefore searches the same index, so items and queries are assigned
+    consistently. Broadcasting bytes doesn't depend on Spark's serializer settings or on `HnswLibKryoRegistrator`.
 - Aggregate the following back to the driver:
   - `count[c]`: the exact number of items whose nearest centroid is c.
   - `A[c₁][c₂]`: the number of items whose nearest centroid is c₁ and second nearest is c₂. This matrix is sparse, with

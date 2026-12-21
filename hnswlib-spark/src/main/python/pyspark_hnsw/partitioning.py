@@ -215,7 +215,7 @@ class _BalancedPartitionerParams(
     centroidIndexThreshold: Param[int] = Param(
         Params._dummy(),
         "centroidIndexThreshold",
-        "number of fine clusters above which nearest clusters are found with an index",
+        "number of fine clusters above which nearest clusters are found with an HNSW index",
         typeConverter=TypeConverters.toInt,
     )
 
