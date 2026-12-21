@@ -180,7 +180,7 @@ class _BalancedPartitionerParams(
     balanceTolerance: Param[float] = Param(
         Params._dummy(),
         "balanceTolerance",
-        "how much larger than the average a partition can be",
+        "how much larger or smaller than the average a partition can be",
         typeConverter=TypeConverters.toFloat,
     )
 
@@ -224,7 +224,7 @@ class _BalancedPartitionerParams(
         self._setDefault(
             balanceTolerance=0.05,
             splitFactor=8,
-            packingRefinement="fm",
+            packingRefinement="reldg",
             maxRefinementPasses=10,
             twoLevelThreshold=1024,
             centroidIndexThreshold=4096,
@@ -396,7 +396,7 @@ class BalancedPartitioner(
         sampleFraction: Optional[float] = None,
         balanceTolerance: float = 0.05,
         splitFactor: int = 8,
-        packingRefinement: str = "fm",
+        packingRefinement: str = "reldg",
         maxRefinementPasses: int = 10,
         twoLevelThreshold: int = 1024,
         centroidIndexThreshold: int = 4096,
@@ -552,7 +552,7 @@ class BalancedPartitioner(
         sampleFraction: Optional[float] = None,
         balanceTolerance: float = 0.05,
         splitFactor: int = 8,
-        packingRefinement: str = "fm",
+        packingRefinement: str = "reldg",
         maxRefinementPasses: int = 10,
         twoLevelThreshold: int = 1024,
         centroidIndexThreshold: int = 4096,

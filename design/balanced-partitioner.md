@@ -221,6 +221,13 @@ The partitioner runs on the driver, in pure Scala with no native dependencies:
 
    `fm` stops when a pass improves the cut by less than 0.1%. `reldg` stops when a pass changes no assignment, and
    keeps the assignment with the lowest cut within capacity.
+
+   Shards also have a lower limit of `(1 − δ) · N / P`. FM never takes a shard below it, and the rebalancing step,
+   which runs again after refinement, moves clusters into shards below it with the least added cut. Without the lower
+   limit, FM filled some shards up to the capacity and let others shrink: on 10M Deep1B vectors with 16 shards the
+   smallest shard held 0.64 times the average. ReLDG discounts placements by how full a shard is and spread the load
+   more evenly (smallest 0.90 times the average on 200k Deep1B vectors, against 0.71 for FM) at the same recall, so
+   it is the default.
 3. Optionally, use a multilevel scheme for F > 10⁵:
    - coarsen by heavy-edge matching;
    - partition the coarsest graph;
@@ -427,7 +434,7 @@ val results = hnswModel
 | `centroidIndexThreshold` | 4096 | Number of fine clusters above which an HNSW index over the centroids is used |
 | `balanceTolerance` | 0.05 | δ |
 | `splitFactor` | 8 | γ: fine clusters larger than `N / (γ · P)` are split |
-| `packingRefinement` | `fm` | Refiner for the cluster graph: `fm` or `reldg` |
+| `packingRefinement` | `reldg` | Refiner for the cluster graph: `fm` or `reldg` |
 | `itemRefinementPasses` | 0 | Maximum ReLDG passes on the item kNN graph. 0 disables item-level refinement. |
 | `graphK` | 10 | Neighbours per item in the kNN graph |
 | `moveProbability` | 0.3 | Probability that a proposed ReLDG move is applied in a pass |

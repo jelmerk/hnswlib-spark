@@ -21,6 +21,9 @@ variables:
   num_threads:
     description: Cores used by each index partition, num_partitions times num_threads must fit on the workers
     default: 3
+  packing_refinement:
+    description: Refinement the partitioner applies after packing, one of reldg, fm or none
+    default: reldg
   num_vectors:
     description: Number of Deep1B vectors to index, at most 1000000000
     default: 10000000

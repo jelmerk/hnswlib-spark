@@ -47,19 +47,21 @@ private[partitioning] object Packing {
       centroids: Centroids,
       graph: ClusterGraph,
       numPartitions: Int,
+      minLoad: Long,
       capacity: Long,
       refinement: String,
       maxPasses: Int,
       seed: Long
   ): Array[Int] = {
     val assignment = bisect(centroids, graph.nodeWeights, numPartitions, seed)
-    rebalance(graph, assignment, numPartitions, capacity)
+    rebalance(graph, assignment, numPartitions, minLoad, capacity)
     refinement match {
-      case "fm"    => refineFm(graph, assignment, numPartitions, capacity, maxPasses)
+      case "fm"    => refineFm(graph, assignment, numPartitions, minLoad, capacity, maxPasses)
       case "reldg" => refineReldg(graph, assignment, numPartitions, capacity, maxPasses, seed)
       case "none"  => ()
       case other   => throw new IllegalArgumentException(s"Unknown refinement $other.")
     }
+    rebalance(graph, assignment, numPartitions, minLoad, capacity)
     assignment
   }
 
@@ -81,6 +83,8 @@ private[partitioning] object Packing {
   }
 
   def maxLoad(partitionLoads: Array[Long]): Long = partitionLoads.foldLeft(0L)(math.max)
+
+  def minLoad(partitionLoads: Array[Long]): Long = partitionLoads.foldLeft(Long.MaxValue)(math.min)
 
   def loads(weights: Array[Long], assignment: Array[Int], numPartitions: Int): Array[Long] = {
     val result = new Array[Long](numPartitions)
@@ -128,54 +132,86 @@ private[partitioning] object Packing {
     assignment
   }
 
-  /** Moves clusters out of partitions that exceed the capacity, choosing the moves that add the least edge cut. */
-  def rebalance(graph: ClusterGraph, assignment: Array[Int], numPartitions: Int, capacity: Long): Unit = {
+  /** Moves clusters out of partitions that exceed the capacity and into partitions below the minimum load, choosing the
+    * moves that add the least edge cut. A move never takes a partition above the capacity or below the minimum load.
+    */
+  def rebalance(
+      graph: ClusterGraph,
+      assignment: Array[Int],
+      numPartitions: Int,
+      minLoad: Long,
+      capacity: Long
+  ): Unit = {
     val partitionLoads = loads(graph.nodeWeights, assignment, numPartitions)
     var stuck          = false
 
-    while (!stuck && partitionLoads.exists(_ > capacity)) {
-      val from        = argMax(partitionLoads)
-      val leastLoaded = argMin(partitionLoads)
-      var bestCluster = -1
-      var bestTarget  = -1
-      var bestGain    = Long.MinValue
-      var bestWeight  = Long.MaxValue
-      var c           = 0
-      while (c < graph.numNodes) {
-        val weight = graph.nodeWeights(c)
-        if (assignment(c) == from && weight > 0) {
-          val conn    = connections(graph, assignment, c)
-          val ownConn = conn.getOrElse(from, 0L)
-          (conn.keySet + leastLoaded).foreach { target =>
-            if (target != from && partitionLoads(target) + weight <= capacity) {
-              val gain = conn.getOrElse(target, 0L) - ownConn
-              if (gain > bestGain || (gain == bestGain && weight < bestWeight)) {
-                bestCluster = c
-                bestTarget = target
-                bestGain = gain
-                bestWeight = weight
-              }
-            }
+    while (!stuck && partitionLoads.exists(load => load > capacity || load < minLoad)) {
+      val overloaded = argMax(partitionLoads)
+      val move       =
+        if (partitionLoads(overloaded) > capacity) {
+          val leastLoaded = argMin(partitionLoads)
+          bestRebalanceMove(graph, assignment, c => assignment(c) == overloaded) { (c, conn) =>
+            (conn.keys.toSet + leastLoaded).filter(target =>
+              target != overloaded && partitionLoads(target) + graph.nodeWeights(c) <= capacity
+            )
           }
+        } else {
+          val underloaded = argMin(partitionLoads)
+          bestRebalanceMove(
+            graph,
+            assignment,
+            c =>
+              assignment(c) != underloaded &&
+                partitionLoads(assignment(c)) - graph.nodeWeights(c) >= minLoad &&
+                partitionLoads(underloaded) + graph.nodeWeights(c) <= capacity
+          )((_, _) => Set(underloaded))
         }
-        c += 1
-      }
 
-      if (bestCluster < 0) {
-        stuck = true
-      } else {
-        partitionLoads(from) -= bestWeight
-        partitionLoads(bestTarget) += bestWeight
-        assignment(bestCluster) = bestTarget
+      move match {
+        case Some((cluster, target)) =>
+          val weight = graph.nodeWeights(cluster)
+          partitionLoads(assignment(cluster)) -= weight
+          partitionLoads(target) += weight
+          assignment(cluster) = target
+        case None => stuck = true
       }
     }
   }
 
-  /** k-way Fiduccia–Mattheyses refinement that only makes moves keeping every partition within the capacity. */
+  private def bestRebalanceMove(graph: ClusterGraph, assignment: Array[Int], movable: Int => Boolean)(
+      targets: (Int, mutable.HashMap[Int, Long]) => Set[Int]
+  ): Option[(Int, Int)] = {
+    var best       = Option.empty[(Int, Int)]
+    var bestGain   = Long.MinValue
+    var bestWeight = Long.MaxValue
+    var c          = 0
+    while (c < graph.numNodes) {
+      val weight = graph.nodeWeights(c)
+      if (weight > 0 && movable(c)) {
+        val conn    = connections(graph, assignment, c)
+        val ownConn = conn.getOrElse(assignment(c), 0L)
+        targets(c, conn).foreach { target =>
+          val gain = conn.getOrElse(target, 0L) - ownConn
+          if (gain > bestGain || (gain == bestGain && weight < bestWeight)) {
+            best = Some(c -> target)
+            bestGain = gain
+            bestWeight = weight
+          }
+        }
+      }
+      c += 1
+    }
+    best
+  }
+
+  /** k-way Fiduccia–Mattheyses refinement that only makes moves keeping every partition within the capacity, and never
+    * takes a partition below the minimum load.
+    */
   def refineFm(
       graph: ClusterGraph,
       assignment: Array[Int],
       numPartitions: Int,
+      minLoad: Long,
       capacity: Long,
       maxPasses: Int
   ): Unit = {
@@ -184,13 +220,19 @@ private[partitioning] object Packing {
     var improving      = true
     while (pass < maxPasses && improving) {
       val cutBefore = edgeCut(graph, assignment)
-      val gain      = fmPass(graph, assignment, partitionLoads, capacity)
+      val gain      = fmPass(graph, assignment, partitionLoads, minLoad, capacity)
       improving = gain > 0 && gain >= cutBefore * 0.001
       pass += 1
     }
   }
 
-  private def fmPass(graph: ClusterGraph, assignment: Array[Int], partitionLoads: Array[Long], capacity: Long): Long = {
+  private def fmPass(
+      graph: ClusterGraph,
+      assignment: Array[Int],
+      partitionLoads: Array[Long],
+      minLoad: Long,
+      capacity: Long
+  ): Long = {
     val locked = new Array[Boolean](graph.numNodes)
     val queue  = mutable.PriorityQueue.empty[(Long, Int)](Ordering.by[(Long, Int), Long](_._1))
 
@@ -200,7 +242,9 @@ private[partitioning] object Packing {
       val conn    = connections(graph, assignment, v)
       val ownConn = conn.getOrElse(own, 0L)
       conn.iterator
-        .filter { case (target, _) => target != own && partitionLoads(target) + weight <= capacity }
+        .filter { case (target, _) =>
+          target != own && partitionLoads(target) + weight <= capacity && partitionLoads(own) - weight >= minLoad
+        }
         .map { case (target, weightToTarget) => target -> (weightToTarget - ownConn) }
         .reduceOption((a, b) => if (b._2 > a._2) b else a)
     }

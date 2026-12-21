@@ -193,14 +193,14 @@ private[partitioning] trait BalancedPartitionerParams
   /** @group getParam */
   final def getSampleFraction: Double = $(sampleFraction)
 
-  /** Param for how much larger than the average a partition can be. Default: 0.05
+  /** Param for how much larger or smaller than the average a partition can be. Default: 0.05
     *
     * @group param
     */
   final val balanceTolerance = new DoubleParam(
     this,
     "balanceTolerance",
-    "how much larger than the average a partition can be",
+    "how much larger or smaller than the average a partition can be",
     ParamValidators.gtEq(0.0)
   )
 
@@ -218,7 +218,7 @@ private[partitioning] trait BalancedPartitionerParams
   final def getSplitFactor: Int = $(splitFactor)
 
   /** Param for the refinement applied after packing the clusters into partitions. One of `fm` (Fiduccia–Mattheyses),
-    * `reldg` (restreaming linear deterministic greedy) or `none`. Default: `fm`
+    * `reldg` (restreaming linear deterministic greedy) or `none`. Default: `reldg`
     *
     * @group param
     */
@@ -275,7 +275,7 @@ private[partitioning] trait BalancedPartitionerParams
   setDefault(
     balanceTolerance       -> 0.05,
     splitFactor            -> 8,
-    packingRefinement      -> "fm",
+    packingRefinement      -> "reldg",
     maxRefinementPasses    -> 10,
     twoLevelThreshold      -> 1024,
     centroidIndexThreshold -> 4096,
@@ -313,8 +313,8 @@ object BalancedPartitioner extends DefaultParamsReadable[BalancedPartitioner]
   * partitions to search for a query.
   *
   * Items are clustered into many fine clusters with k-means on a sample. Clusters that are too large are split. The
-  * clusters are then packed into partitions of at most `(1 + balanceTolerance)` times the average size, keeping
-  * clusters whose items lie on the boundary between them in the same partition.
+  * clusters are then packed into partitions of `(1 - balanceTolerance)` to `(1 + balanceTolerance)` times the average
+  * size, keeping clusters whose items lie on the boundary between them in the same partition.
   *
   * @param uid
   *   identifier
@@ -457,25 +457,34 @@ class BalancedPartitioner(override val uid: String)
       pairCounts.foreach { case ((first, _), count) => clusterSizes(first) += count }
 
       val graph    = ClusterGraph(clusterSizes, pairCounts.filter { case ((_, second), _) => second >= 0 })
-      val capacity = math.ceil((1.0 + getBalanceTolerance) * clusterSizes.sum / partitions).toLong
+      val average  = clusterSizes.sum.toDouble / partitions
+      val capacity = math.ceil((1.0 + getBalanceTolerance) * average).toLong
+      val minLoad  = math.floor(math.max(0.0, 1.0 - getBalanceTolerance) * average).toLong
 
       val clusterPartitions = Packing.pack(
         centroids,
         graph,
         partitions,
+        minLoad,
         capacity,
         getPackingRefinement,
         getMaxRefinementPasses,
         getSeed
       )
 
-      val largest = Packing.maxLoad(Packing.loads(clusterSizes, clusterPartitions, partitions))
+      val loads    = Packing.loads(clusterSizes, clusterPartitions, partitions)
+      val largest  = Packing.maxLoad(loads)
+      val smallest = Packing.minLoad(loads)
       logInfo(
-        s"Packed ${centroids.numClusters} clusters into $partitions partitions with capacity $capacity, " +
-          s"largest partition $largest items, edge cut ${Packing.edgeCut(graph, clusterPartitions)}."
+        s"Packed ${centroids.numClusters} clusters into $partitions partitions of $minLoad to $capacity items, " +
+          s"smallest partition $smallest items, largest partition $largest items, " +
+          s"edge cut ${Packing.edgeCut(graph, clusterPartitions)}."
       )
       if (largest > capacity) {
         logWarning(s"The largest partition has $largest items, which exceeds the capacity of $capacity.")
+      }
+      if (smallest < minLoad) {
+        logWarning(s"The smallest partition has $smallest items, which is below the minimum of $minLoad.")
       }
 
       val model = new BalancedPartitionerModel(uid, partitions, centroidIndex, clusterPartitions, clusterSizes)

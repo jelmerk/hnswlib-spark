@@ -50,6 +50,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     partitioner.copy(ParamMap.empty).setTwoLevelThreshold(16).setCentroidIndexThreshold(32).fit(items)
 
   private val capacity = math.ceil(1.05 * numItems / numPartitions)
+  private val minLoad  = math.floor(0.95 * numItems / numPartitions)
 
   private def partitionCounts(assigned: DataFrame): Map[Int, Long] =
     assigned.groupBy("partition").count().as[(Int, Long)].collect().toMap
@@ -63,6 +64,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
         counts.keySet should be((0 until numPartitions).toSet)
         counts.values.max.toDouble should be <= capacity
+        counts.values.min.toDouble should be >= minLoad
       }
     }
 

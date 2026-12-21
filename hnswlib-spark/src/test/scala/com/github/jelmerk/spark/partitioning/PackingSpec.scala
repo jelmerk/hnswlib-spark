@@ -56,9 +56,20 @@ class PackingSpec extends AnyWordSpec {
       val graph      = twoGroups()
       val assignment = Array.fill(16)(0)
 
-      Packing.rebalance(graph, assignment, numPartitions = 2, capacity = 80L)
+      Packing.rebalance(graph, assignment, numPartitions = 2, minLoad = 0L, capacity = 80L)
 
       Packing.loads(graph.nodeWeights, assignment, 2).toSeq should be(Seq(80L, 80L))
+    }
+
+    "move clusters into partitions below the minimum load" in {
+      val graph      = twoGroups()
+      val assignment = Array.tabulate(16)(c => if (c < 14) 0 else 1)
+
+      Packing.rebalance(graph, assignment, numPartitions = 2, minLoad = 70L, capacity = 90L)
+
+      val loads = Packing.loads(graph.nodeWeights, assignment, 2)
+      loads.min should be >= 70L
+      loads.max should be <= 90L
     }
   }
 
@@ -68,10 +79,19 @@ class PackingSpec extends AnyWordSpec {
       val graph      = twoGroups()
       val assignment = Array.tabulate(16)(_ % 2)
 
-      Packing.refineFm(graph, assignment, numPartitions = 2, capacity = 90L, maxPasses = 10)
+      Packing.refineFm(graph, assignment, numPartitions = 2, minLoad = 0L, capacity = 90L, maxPasses = 10)
 
       Packing.edgeCut(graph, assignment) should be(64L)
       Packing.loads(graph.nodeWeights, assignment, 2).max should be <= 90L
+    }
+
+    "not take a partition below the minimum load" in {
+      val graph      = twoGroups()
+      val assignment = Array.tabulate(16)(c => if (c < 9) 0 else 1)
+
+      Packing.refineFm(graph, assignment, numPartitions = 2, minLoad = 70L, capacity = 100L, maxPasses = 10)
+
+      Packing.loads(graph.nodeWeights, assignment, 2).min should be >= 70L
     }
   }
 
@@ -91,11 +111,23 @@ class PackingSpec extends AnyWordSpec {
   "Packing.pack" should {
 
     "put every cluster in the only partition" in {
-      Packing.pack(line(4), twoGroups4(), 1, 100L, "fm", 10, 1L).toSeq should be(Seq(0, 0, 0, 0))
+      Packing.pack(line(4), twoGroups4(), 1, 0L, 100L, "fm", 10, 1L).toSeq should be(Seq(0, 0, 0, 0))
+    }
+
+    Packing.Refinements.foreach { refinement =>
+      s"keep every partition between the minimum load and the capacity with refinement $refinement" in {
+        val graph      = twoGroups()
+        val centroids  = Centroids((0 until 16).map(c => Array((c % 8).toDouble, (c / 8).toDouble)))
+        val assignment = Packing.pack(centroids, graph, 2, 75L, 85L, refinement, 10, 1L)
+
+        val loads = Packing.loads(graph.nodeWeights, assignment, 2)
+        loads.min should be >= 75L
+        loads.max should be <= 85L
+      }
     }
 
     "reject an unknown refinement" in {
-      an[IllegalArgumentException] should be thrownBy Packing.pack(line(4), twoGroups4(), 2, 100L, "other", 10, 1L)
+      an[IllegalArgumentException] should be thrownBy Packing.pack(line(4), twoGroups4(), 2, 0L, 100L, "other", 10, 1L)
     }
   }
 

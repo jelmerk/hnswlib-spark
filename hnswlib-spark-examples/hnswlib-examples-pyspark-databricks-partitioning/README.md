@@ -45,17 +45,18 @@ That file is ignored by git.
 
 Use `--var` to override the defaults. `node_type_id` must be an instance type of your workspace's cloud.
 
-| variable          | default                     | description                                                                |
-|-------------------|-----------------------------|----------------------------------------------------------------------------|
-| `hnswlib_version` |                             | version of the hnswlib-spark snapshot to install, required                 |
-| `catalog`         | `main`                      | catalog in which the schema is created                                     |
-| `node_type_id`    | `i3.2xlarge`                | instance type of the driver and workers                                    |
-| `num_workers`     | `8`                         | number of workers                                                          |
-| `num_partitions`  | `16`                        | number of index partitions                                                 |
-| `num_threads`     | `3`                         | cores per index partition                                                  |
-| `num_vectors`     | `10000000`                  | number of Deep1B vectors to index, at most 1,000,000,000                   |
-| `num_queries`     | `1000`                      | number of queries to evaluate with, at most 10,000                         |
-| `probe_settings`  | `fixed:1,...,adaptive:0.2`  | probe settings to evaluate, `fixed:<numProbe>` or `adaptive:<probeEpsilon>` |
+| variable             | default                    | description                                                                 |
+|----------------------|----------------------------|-----------------------------------------------------------------------------|
+| `hnswlib_version`    |                            | version of the hnswlib-spark snapshot to install, required                  |
+| `catalog`            | `main`                     | catalog in which the schema is created                                      |
+| `node_type_id`       | `i3.2xlarge`               | instance type of the driver and workers                                     |
+| `num_workers`        | `8`                        | number of workers                                                           |
+| `num_partitions`     | `16`                       | number of index partitions                                                  |
+| `num_threads`        | `3`                        | cores per index partition                                                   |
+| `packing_refinement` | `reldg`                    | refinement after packing, `reldg`, `fm` or `none`                           |
+| `num_vectors`        | `10000000`                 | number of Deep1B vectors to index, at most 1,000,000,000                    |
+| `num_queries`        | `1000`                     | number of queries to evaluate with, at most 10,000                          |
+| `probe_settings`     | `fixed:1,...,adaptive:0.2` | probe settings to evaluate, `fixed:<numProbe>` or `adaptive:<probeEpsilon>` |
 
 Each index partition holds `num_threads` cores while the index is loaded, so `num_partitions` times `num_threads` must
 fit on the workers, with some cores to spare for running the queries. With the defaults that is 48 of the 64 worker
