@@ -105,11 +105,17 @@ queries ────────────────────────
 
 - Draw a uniform sample of `sampleFraction · N` items. The default sample size targets about 100 vectors per fine
   cluster, with a floor of 10⁵ items.
-- Run k-means with `F = numFineClusters` centroids, default `64 · P`:
-  - initialise with k-means|| (Bahmani et al.), as Spark MLlib does;
-  - run mini-batch Lloyd iterations (Sculley) until centroid movement falls below a tolerance or `maxIter` is reached.
-- The work is distributed with `treeAggregate`. Each iteration broadcasts the centroids and sums per-centroid vectors
-  and counts.
+- Run k-means with `F = numFineClusters` centroids, default `64 · P`.
+  - Up to `twoLevelThreshold` clusters (default 1,024), use Spark MLlib's k-means, with k-means|| initialisation
+    (Bahmani et al.).
+  - Above it, cluster in two levels. First, MLlib k-means computes about √F coarse clusters. Then each coarse cluster
+    gets a share of the F fine clusters proportional to its size, and its members are clustered in memory, one task
+    per coarse cluster, with k-means++ initialisation and Lloyd iterations. At most 200 members per fine cluster are
+    kept.
+
+Because the sample grows with F, flat k-means costs about `100 · F² · d` per iteration, which is quadratic in F. Two
+levels cut that by about √F. On 200k points with 2,048 clusters, two levels took 3.1 s against 26.3 s for flat
+k-means, with a k-means cost within 1%.
 
 F is much larger than P. A fine cluster is therefore small and tight, and each shard is a union of many fine clusters.
 This lets a shard follow non-convex dense regions of the data, which a single k-means centroid per shard cannot do.
@@ -122,8 +128,10 @@ evaluation (section 9) varies clusters per shard from 16 to 1,024, and the defau
 One pass over all N items, with the fine centroids broadcast to the executors:
 
 - For each item, find its two nearest centroids, `c₁` and `c₂`.
-  - When F is at most about 10⁴, a blocked matrix product is fast enough.
-  - Above that, build an HNSW index over the centroids once per executor (with hnswlib) and query it for the top 2.
+  - Up to `centroidIndexThreshold` clusters (default 4,096), compare with every centroid.
+  - Above it, search an HNSW index over the centroids (m = 16, efConstruction = 200, ef = 128). The driver builds the
+    index once and broadcasts it in serialized form, and it is saved with the model. Every executor and every later
+    use of the model therefore searches the same index, so items and queries are assigned consistently.
 - Aggregate the following back to the driver:
   - `count[c]`: the exact number of items whose nearest centroid is c.
   - `A[c₁][c₂]`: the number of items whose nearest centroid is c₁ and second nearest is c₂. This matrix is sparse, with
@@ -305,9 +313,10 @@ Copies are ranked by that share against the budget and capacity in the same way.
 
 Routing goes through the fine clusters, not one centroid per shard:
 
-1. Find the query's top-m nearest fine centroids, default `m = 4 · maxProbe · F / P`.
-   - Use an HNSW index over the centroids, built once per executor from the broadcast centroids.
-   - For small F, use an exact search instead.
+1. Find the query's nearest fine centroids, with the same exact search or centroid index as in 5.2. With the index,
+   ask for the 64 nearest first and four times as many each time the nearest ones don't settle the selection, for
+   example because `fixed` hasn't found `numProbe` shards yet. On clustered centroids, with 32,768 clusters, 512 shards
+   and d = 128, the index gave the same shards as exact search for every query, at 0.21 ms instead of about 4 ms.
 2. Score each shard:
    - Without item-level refinement, each cluster belongs to exactly one shard. A shard's score is the minimum distance
      from the query to any of its centroids in that set.
@@ -343,7 +352,7 @@ sample size and I the number of k-means iterations.
 
 | Step | Cost |
 |---|---|
-| Fine k-means | O(I · s · F · d), distributed. Mini-batches and the centroid HNSW index reduce the F factor in practice. |
+| Fine k-means | O(I · s · F · d) flat. In two levels about O(I · s · √F · d), distributed. |
 | Assignment | One pass. O(N · d · log F) with the centroid index. |
 | Splitting | Usually 1–2 filtered passes over a small subset |
 | Packing | O(E · passes) on the driver, where E is the number of non-zero entries in A. Seconds for F ≤ 10⁶. |
@@ -412,6 +421,8 @@ val results = hnswModel
 | `numFineClusters` | `64 · numPartitions` | F. Provisional default, see 5.1. |
 | `sampleFraction` | auto | Fraction of items sampled for fine clustering |
 | `maxIter`, `tol`, `seed` | 20, 1e-4, random | k-means controls |
+| `twoLevelThreshold` | 1024 | Number of fine clusters above which k-means runs in two levels |
+| `centroidIndexThreshold` | 4096 | Number of fine clusters above which an HNSW index over the centroids is used |
 | `balanceTolerance` | 0.05 | δ |
 | `splitFactor` | 8 | γ: fine clusters larger than `N / (γ · P)` are split |
 | `packingRefinement` | `fm` | Refiner for the cluster graph: `fm` or `reldg` |

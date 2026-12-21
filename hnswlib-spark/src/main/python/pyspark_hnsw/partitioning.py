@@ -205,6 +205,20 @@ class _BalancedPartitionerParams(
         typeConverter=TypeConverters.toInt,
     )
 
+    twoLevelThreshold: Param[int] = Param(
+        Params._dummy(),
+        "twoLevelThreshold",
+        "number of fine clusters above which they are computed in two levels",
+        typeConverter=TypeConverters.toInt,
+    )
+
+    centroidIndexThreshold: Param[int] = Param(
+        Params._dummy(),
+        "centroidIndexThreshold",
+        "number of fine clusters above which nearest clusters are found with an index",
+        typeConverter=TypeConverters.toInt,
+    )
+
     def __init__(self, *args: Any) -> None:
         super(_BalancedPartitionerParams, self).__init__(*args)
         self._setDefault(
@@ -212,6 +226,8 @@ class _BalancedPartitionerParams(
             splitFactor=8,
             packingRefinement="fm",
             maxRefinementPasses=10,
+            twoLevelThreshold=1024,
+            centroidIndexThreshold=4096,
             maxIter=20,
             tol=1e-4,
         )
@@ -257,6 +273,18 @@ class _BalancedPartitionerParams(
         Gets the value of maxRefinementPasses or its default value.
         """
         return self.getOrDefault(self.maxRefinementPasses)
+
+    def getTwoLevelThreshold(self) -> int:
+        """
+        Gets the value of twoLevelThreshold or its default value.
+        """
+        return self.getOrDefault(self.twoLevelThreshold)
+
+    def getCentroidIndexThreshold(self) -> int:
+        """
+        Gets the value of centroidIndexThreshold or its default value.
+        """
+        return self.getOrDefault(self.centroidIndexThreshold)
 
 
 # noinspection PyPep8Naming
@@ -370,6 +398,8 @@ class BalancedPartitioner(
         splitFactor: int = 8,
         packingRefinement: str = "fm",
         maxRefinementPasses: int = 10,
+        twoLevelThreshold: int = 1024,
+        centroidIndexThreshold: int = 4096,
         partitionCol: str = "partition",
         queryPartitionsCol: str = "partitions",
         probeStrategy: str = "adaptive",
@@ -439,6 +469,18 @@ class BalancedPartitioner(
         Sets the value of :py:attr:`maxRefinementPasses`.
         """
         return self._set(maxRefinementPasses=value)
+
+    def setTwoLevelThreshold(self, value: int) -> "BalancedPartitioner":
+        """
+        Sets the value of :py:attr:`twoLevelThreshold`.
+        """
+        return self._set(twoLevelThreshold=value)
+
+    def setCentroidIndexThreshold(self, value: int) -> "BalancedPartitioner":
+        """
+        Sets the value of :py:attr:`centroidIndexThreshold`.
+        """
+        return self._set(centroidIndexThreshold=value)
 
     def setPartitionCol(self, value: str) -> "BalancedPartitioner":
         """
@@ -512,6 +554,8 @@ class BalancedPartitioner(
         splitFactor: int = 8,
         packingRefinement: str = "fm",
         maxRefinementPasses: int = 10,
+        twoLevelThreshold: int = 1024,
+        centroidIndexThreshold: int = 4096,
         partitionCol: str = "partition",
         queryPartitionsCol: str = "partitions",
         probeStrategy: str = "adaptive",

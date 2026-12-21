@@ -67,6 +67,17 @@ def test_partitions_can_be_used_by_hnsw(spark: SparkSession) -> None:
         assert result.where(F.size("prediction") != 5).count() == 0
 
 
+def test_two_level_clustering_and_centroid_index(spark: SparkSession) -> None:
+    df = items(spark)
+    model = (
+        partitioner().setTwoLevelThreshold(4).setCentroidIndexThreshold(8).fit(df)
+    )
+
+    counts = model.assignItems(df).groupBy("partition").count().collect()
+    assert max(row["count"] for row in counts) <= 210
+    assert model.transform(df).where(F.size("partitions") == 0).count() == 0
+
+
 def test_save_and_load(spark: SparkSession, tmp_path: Path) -> None:
     df = items(spark)
     model = partitioner().fit(df).setNumProbe(2)

@@ -6,13 +6,13 @@ import scala.collection.mutable
 import scala.reflect.runtime.universe.TypeTag
 import scala.util.Random
 
+import org.apache.commons.io.IOUtils
 import org.apache.hadoop.fs.Path
 import org.apache.spark.broadcast.Broadcast
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.{Estimator, Model}
-import org.apache.spark.ml.clustering.KMeans
-import org.apache.spark.ml.linalg.{Vector, Vectors}
 import org.apache.spark.ml.linalg.SQLDataTypes.VectorType
+import org.apache.spark.ml.linalg.Vector
 import org.apache.spark.ml.param._
 import org.apache.spark.ml.param.shared.{HasFeaturesCol, HasMaxIter, HasSeed, HasTol}
 import org.apache.spark.ml.util._
@@ -242,13 +242,45 @@ private[partitioning] trait BalancedPartitionerParams
   /** @group getParam */
   final def getMaxRefinementPasses: Int = $(maxRefinementPasses)
 
+  /** Param for the number of fine clusters above which they are computed in two levels: a coarse clustering into about
+    * the square root of the number of fine clusters, then a clustering within each coarse cluster. Default: 1024
+    *
+    * @group expertParam
+    */
+  final val twoLevelThreshold = new IntParam(
+    this,
+    "twoLevelThreshold",
+    "number of fine clusters above which they are computed in two levels",
+    ParamValidators.gt(0)
+  )
+
+  /** @group expertGetParam */
+  final def getTwoLevelThreshold: Int = $(twoLevelThreshold)
+
+  /** Param for the number of fine clusters above which nearest clusters are found with an HNSW index over the cluster
+    * centroids. Up to it, every centroid is compared. Default: 4096
+    *
+    * @group expertParam
+    */
+  final val centroidIndexThreshold = new IntParam(
+    this,
+    "centroidIndexThreshold",
+    "number of fine clusters above which nearest clusters are found with an index",
+    ParamValidators.gt(0)
+  )
+
+  /** @group expertGetParam */
+  final def getCentroidIndexThreshold: Int = $(centroidIndexThreshold)
+
   setDefault(
-    balanceTolerance    -> 0.05,
-    splitFactor         -> 8,
-    packingRefinement   -> "fm",
-    maxRefinementPasses -> 10,
-    maxIter             -> 20,
-    tol                 -> 1e-4
+    balanceTolerance       -> 0.05,
+    splitFactor            -> 8,
+    packingRefinement      -> "fm",
+    maxRefinementPasses    -> 10,
+    twoLevelThreshold      -> 1024,
+    centroidIndexThreshold -> 4096,
+    maxIter                -> 20,
+    tol                    -> 1e-4
   )
 }
 
@@ -343,6 +375,12 @@ class BalancedPartitioner(override val uid: String)
   /** @group setParam */
   def setMaxRefinementPasses(value: Int): this.type = set(maxRefinementPasses, value)
 
+  /** @group expertSetParam */
+  def setTwoLevelThreshold(value: Int): this.type = set(twoLevelThreshold, value)
+
+  /** @group expertSetParam */
+  def setCentroidIndexThreshold(value: Int): this.type = set(centroidIndexThreshold, value)
+
   /** @group setParam */
   def setSeed(value: Long): this.type = set(seed, value)
 
@@ -392,8 +430,22 @@ class BalancedPartitioner(override val uid: String)
       val numClusters = math.min(requestedClusters.toLong, sampleSize).toInt
       logInfo(s"Computing $numClusters fine clusters on a sample of $sampleSize items.")
 
-      val initial   = fineClusters(dataset.sparkSession, sample, numClusters, spherical)
-      val centroids = Centroids(splitOversized(sample, initial, sampleSize, partitions, spherical))
+      val settings = FineClustering.Settings(
+        numClusters,
+        spherical,
+        getSeed,
+        getMaxIter,
+        getTol,
+        getTwoLevelThreshold
+      )
+      val initial = FineClustering.fit(dataset.sparkSession, sample, settings)
+      val split   = Centroids(splitOversized(sample, initial, sampleSize, partitions, spherical))
+
+      val centroids =
+        if (split.numClusters > getCentroidIndexThreshold) {
+          logInfo(s"Building an index over ${split.numClusters} fine cluster centroids.")
+          split.withIndex()
+        } else split
       logInfo(s"Assigning $numItems items to ${centroids.numClusters} fine clusters.")
 
       val broadcastCentroids = sparkContext.broadcast(centroids)
@@ -438,39 +490,6 @@ class BalancedPartitioner(override val uid: String)
   }
 
   override def copy(extra: ParamMap): BalancedPartitioner = defaultCopy(extra)
-
-  private def fineClusters(
-      sparkSession: SparkSession,
-      sample: RDD[Array[Double]],
-      numClusters: Int,
-      spherical: Boolean
-  ): Seq[Array[Double]] = {
-    val nonZero = if (spherical) sample.filter(v => Centroids.dot(v, v) > 0.0) else sample
-
-    val centers =
-      if (numClusters == 1) {
-        val (sum, count) = nonZero.treeAggregate((Array.emptyDoubleArray, 0L))(
-          { case ((acc, n), v) => (Centroids.addInPlace(acc, v), n + 1) },
-          { case ((a, n), (b, m)) => (Centroids.addInPlace(a, b), n + m) }
-        )
-        Seq(if (count == 0) sum else sum.map(_ / count))
-      } else {
-        val frame = sparkSession.createDataFrame(nonZero.map(v => Tuple1(Vectors.dense(v)))).toDF("features")
-        new KMeans()
-          .setK(numClusters)
-          .setSeed(getSeed)
-          .setMaxIter(getMaxIter)
-          .setTol(getTol)
-          .setDistanceMeasure(if (spherical) "cosine" else "euclidean")
-          .setFeaturesCol("features")
-          .fit(frame)
-          .clusterCenters
-          .map(_.toArray)
-          .toSeq
-      }
-
-    if (spherical) centers.map(Centroids.normalize) else centers
-  }
 
   private def splitOversized(
       sample: RDD[Array[Double]],
@@ -605,9 +624,15 @@ class BalancedPartitionerModel private[partitioning] (
     val epsilon            = getProbeEpsilon
 
     val route = VectorExtraction.vectorUdf(dataset.schema(getFeaturesCol).dataType, getFeaturesCol) { vector =>
-      val query     = if (spherical) Centroids.normalize(vector) else vector
-      val distances = broadcastCentroids.value.squaredDistances(query)
-      Routing.route(distances, partitions, strategy, probe, min, max, epsilon).toSeq
+      val query                                       = if (spherical) Centroids.normalize(vector) else vector
+      val centroids                                   = broadcastCentroids.value
+      val nearest: Int => (Array[Int], Array[Double]) =
+        if (centroids.hasIndex) k => centroids.nearestClusters(query, k)
+        else {
+          val all = centroids.nearestClusters(query, centroids.numClusters)
+          _ => all
+        }
+      Routing.route(nearest, centroids.numClusters, partitions, strategy, probe, min, max, epsilon).toSeq
     }
 
     dataset.withColumn(getQueryPartitionsCol, route(col(getFeaturesCol)))
@@ -666,6 +691,8 @@ class BalancedPartitionerModel private[partitioning] (
   private def isSpherical: Boolean = getDistanceFunction != "euclidean"
 }
 
+private[partitioning] final case class ClusterData(cluster: Int, partition: Int, size: Long, centroid: Array[Double])
+
 /** Companion class for BalancedPartitionerModel. */
 object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
 
@@ -680,7 +707,7 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       paramMap: Map[String, String]
   )
 
-  private final case class ClusterData(cluster: Int, partition: Int, size: Long, centroid: Array[Double])
+  private val IndexFile = "centroid-index"
 
   override def read: MLReader[BalancedPartitionerModel] = new BalancedPartitionerModelReader
 
@@ -716,6 +743,15 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
         ClusterData(c, instance.clusterPartitions(c), instance.clusterSizes(c), instance.centroids.centroid(c))
       }
       clusters.toDS().repartition(1).write.parquet(new Path(path, "data").toString)
+
+      instance.centroids.indexBytes.foreach { bytes =>
+        val indexOut = fs.create(new Path(path, IndexFile))
+        try {
+          indexOut.write(bytes)
+        } finally {
+          indexOut.close()
+        }
+      }
     }
   }
 
@@ -737,12 +773,25 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       val model = new BalancedPartitionerModel(
         metadata.uid,
         metadata.numPartitions,
-        Centroids(clusters.map(_.centroid).toSeq),
+        Centroids(clusters.map(_.centroid).toSeq, readIndex(new Path(path, IndexFile))),
         clusters.map(_.partition),
         clusters.map(_.size)
       )
       metadata.paramMap.foreach { case (name, json) => model.setParamFromJson(name, json) }
       model
+    }
+
+    private def readIndex(indexPath: Path): Option[Array[Byte]] = {
+      val fs = indexPath.getFileSystem(sc.hadoopConfiguration)
+      if (!fs.exists(indexPath)) None
+      else {
+        val in = fs.open(indexPath)
+        try {
+          Some(IOUtils.toByteArray(in))
+        } finally {
+          in.close()
+        }
+      }
     }
   }
 }

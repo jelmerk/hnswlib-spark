@@ -46,6 +46,11 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
   private lazy val model = partitioner.fit(items)
 
+  private lazy val indexedModel =
+    partitioner.copy(ParamMap.empty).setTwoLevelThreshold(16).setCentroidIndexThreshold(32).fit(items)
+
+  private val capacity = math.ceil(1.05 * numItems / numPartitions)
+
   private def partitionCounts(assigned: DataFrame): Map[Int, Long] =
     assigned.groupBy("partition").count().as[(Int, Long)].collect().toMap
 
@@ -53,9 +58,8 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
     Seq("fm", "reldg", "none").foreach { refinement =>
       s"assign items to partitions within the balance tolerance with refinement $refinement" in {
-        val fitted   = partitioner.copy(ParamMap.empty).setPackingRefinement(refinement)
-        val counts   = partitionCounts(fitted.fit(items).assignItems(items))
-        val capacity = math.ceil(1.05 * numItems / numPartitions)
+        val fitted = partitioner.copy(ParamMap.empty).setPackingRefinement(refinement)
+        val counts = partitionCounts(fitted.fit(items).assignItems(items))
 
         counts.keySet should be((0 until numPartitions).toSet)
         counts.values.max.toDouble should be <= capacity
@@ -70,25 +74,14 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "route queries to the partitions that hold their nearest neighbours" in {
-      val partitionOf = model.assignItems(items).select("id", "partition").as[(Int, Int)].collect().toMap
+      routingRecall(model) should be >= 0.95
+    }
 
-      val queries = items.where(col("id") < 200)
-      val routed  = model
-        .copy(ParamMap.empty)
-        .setProbeStrategy("fixed")
-        .setNumProbe(1)
-        .transform(queries)
-        .select("id", "partitions")
-        .as[(Int, Seq[Int])]
-        .collect()
-
-      val recalls = routed.map { case (id, partitions) =>
-        val query      = vectors(id)
-        val neighbours = vectors.indices.sortBy(i => squaredDistance(vectors(i), query)).take(10)
-        neighbours.count(n => partitions.contains(partitionOf(n))).toDouble / neighbours.size
-      }
-
-      recalls.sum / recalls.length should be >= 0.95
+    "compute fine clusters in two levels and find nearest clusters with an index" in {
+      indexedModel.centroids.hasIndex should be(true)
+      indexedModel.centroids.numClusters should be(64 +- 16)
+      partitionCounts(indexedModel.assignItems(items)).values.max.toDouble should be <= capacity
+      routingRecall(indexedModel) should be >= 0.95
     }
 
     "accept float arrays, double arrays and vectors" in {
@@ -106,30 +99,15 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     "partition by cosine distance" in {
       val fitted = partitioner.copy(ParamMap.empty).setDistanceFunction("cosine").fit(items)
 
-      partitionCounts(fitted.assignItems(items)).values.max.toDouble should be <= math.ceil(
-        1.05 * numItems / numPartitions
-      )
+      partitionCounts(fitted.assignItems(items)).values.max.toDouble should be <= capacity
     }
 
     "save and load a model" in {
-      withTempFolder { folder =>
-        val path  = new File(folder, "model").getCanonicalPath
-        val saved = model.copy(ParamMap.empty).setNumProbe(2).setProbeStrategy("fixed")
-        saved.write.overwrite().save(path)
+      saveAndLoad(model).centroids.hasIndex should be(false)
+    }
 
-        val loaded = BalancedPartitionerModel.load(path)
-
-        loaded.uid should be(saved.uid)
-        loaded.numPartitions should be(numPartitions)
-        loaded.getNumProbe should be(2)
-        loaded.getProbeStrategy should be("fixed")
-        loaded.transform(items).select("partitions").as[Seq[Int]].collect() should be(
-          saved.transform(items).select("partitions").as[Seq[Int]].collect()
-        )
-        loaded.assignItems(items).select("partition").as[Int].collect() should be(
-          saved.assignItems(items).select("partition").as[Int].collect()
-        )
-      }
+    "save and load a model with a centroid index" in {
+      saveAndLoad(indexedModel).centroids.hasIndex should be(true)
     }
 
     "produce partitions an hnsw index can be built and queried with" in {
@@ -160,6 +138,47 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       exception.getMessage should be("Features column features must be a float array, double array or vector.")
     }
   }
+
+  private def routingRecall(fitted: BalancedPartitionerModel): Double = {
+    val partitionOf = fitted.assignItems(items).select("id", "partition").as[(Int, Int)].collect().toMap
+
+    val routed = fitted
+      .copy(ParamMap.empty)
+      .setProbeStrategy("fixed")
+      .setNumProbe(1)
+      .transform(items.where(col("id") < 200))
+      .select("id", "partitions")
+      .as[(Int, Seq[Int])]
+      .collect()
+
+    val recalls = routed.map { case (id, partitions) =>
+      val query      = vectors(id)
+      val neighbours = vectors.indices.sortBy(i => squaredDistance(vectors(i), query)).take(10)
+      neighbours.count(n => partitions.contains(partitionOf(n))).toDouble / neighbours.size
+    }
+    recalls.sum / recalls.length
+  }
+
+  private def saveAndLoad(fitted: BalancedPartitionerModel): BalancedPartitionerModel =
+    withTempFolder { folder =>
+      val path  = new File(folder, "model").getCanonicalPath
+      val saved = fitted.copy(ParamMap.empty).setNumProbe(2).setProbeStrategy("fixed")
+      saved.write.overwrite().save(path)
+
+      val loaded = BalancedPartitionerModel.load(path)
+
+      loaded.uid should be(saved.uid)
+      loaded.numPartitions should be(numPartitions)
+      loaded.getNumProbe should be(2)
+      loaded.getProbeStrategy should be("fixed")
+      loaded.transform(items).select("partitions").as[Seq[Int]].collect() should be(
+        saved.transform(items).select("partitions").as[Seq[Int]].collect()
+      )
+      loaded.assignItems(items).select("partition").as[Int].collect() should be(
+        saved.assignItems(items).select("partition").as[Int].collect()
+      )
+      loaded
+    }
 
   private def squaredDistance(a: Array[Double], b: Array[Double]): Double =
     a.indices.map(i => (a(i) - b(i)) * (a(i) - b(i))).sum
