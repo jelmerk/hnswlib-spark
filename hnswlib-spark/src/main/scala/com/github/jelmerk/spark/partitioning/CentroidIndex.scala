@@ -34,9 +34,6 @@ private[partitioning] object CentroidIndex {
 
   type SearchIndex = Index[Int, Array[Double], CentroidItem, Double]
 
-  private val BruteForce = 0
-  private val Hnsw       = 1
-
   private val M              = 16
   private val Ef             = 128
   private val EfConstruction = 200
@@ -95,19 +92,9 @@ private[partitioning] object CentroidIndex {
 
   def nearest(index: SearchIndex, vector: Array[Double]): Int = nearestClusters(index, vector, 1)._1(0)
 
-  /** Writes the kind of index followed by the index to the stream, and closes it. */
-  def save(index: SearchIndex, out: OutputStream): Unit = {
-    out.write(index match {
-      case _: HnswIndex[_, _, _, _] => Hnsw
-      case _                        => BruteForce
-    })
-    index.save(out)
-  }
+  /** Writes the index to the stream, and closes it. */
+  def save(index: SearchIndex, out: OutputStream): Unit = index.save(out)
 
   /** Reads an index written by [[CentroidIndex.save]]. */
-  def load(in: InputStream): SearchIndex = in.read() match {
-    case Hnsw       => HnswIndex.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
-    case BruteForce => BruteForceIndex.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
-    case other      => throw new IllegalArgumentException(s"Unknown centroid index kind $other.")
-  }
+  def load(in: InputStream): SearchIndex = Index.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
 }
