@@ -27,6 +27,9 @@ variables:
   num_queries:
     description: Number of Deep1B queries to evaluate with, at most 10000
     default: 1000
+  ef_values:
+    description: Comma separated values of ef to evaluate the hnsw indices with
+    default: 100,200,400,800
   probe_settings:
     description: Comma separated partition probe settings to evaluate, fixed:<numProbe> or adaptive:<probeEpsilon>
     default: fixed:1,fixed:2,fixed:4,fixed:8,adaptive:0.05,adaptive:0.1,adaptive:0.2

@@ -7,7 +7,7 @@ from pyspark_hnsw.knn import BruteForceSimilarityModel
 from pyspark_hnsw.partitioning import BalancedPartitionerModel
 
 METRICS_SCHEMA = (
-    "name string, strategy string, num_probe int, probe_epsilon double, "
+    "name string, ef int, strategy string, num_probe int, probe_epsilon double, "
     "partitions_probed double, recall double, seconds double, num_queries int"
 )
 
@@ -84,6 +84,7 @@ def main(spark: SparkSession):
             metrics.append(
                 (
                     "bruteforce",
+                    None,
                     strategy,
                     num_probe,
                     epsilon,

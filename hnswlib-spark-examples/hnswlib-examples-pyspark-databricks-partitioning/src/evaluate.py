@@ -3,11 +3,11 @@ import time
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
-from pyspark_hnsw.knn import HnswSimilarityModel
+from pyspark_hnsw.knn import HnswSimilarity
 from pyspark_hnsw.partitioning import BalancedPartitionerModel
 
 METRICS_SCHEMA = (
-    "name string, strategy string, num_probe int, probe_epsilon double, "
+    "name string, ef int, strategy string, num_probe int, probe_epsilon double, "
     "partitions_probed double, recall double, seconds double, num_queries int"
 )
 
@@ -49,8 +49,14 @@ def recall(rows: list, ground_truth: dict, k: int) -> float:
 
 
 def main(spark: SparkSession):
-    parser = argparse.ArgumentParser(description="Measure the recall and query time of an hnsw index")
+    parser = argparse.ArgumentParser(
+        description="Measure the recall and query time of an hnsw index for several values of ef"
+    )
     parser.add_argument("--model", type=str)
+    parser.add_argument("--vectors", type=str)
+    parser.add_argument("--num_partitions", type=int)
+    parser.add_argument("--num_threads", type=int)
+    parser.add_argument("--ef_values", type=str)
     parser.add_argument("--name", type=str)
     parser.add_argument("--partitioner", type=str)
     parser.add_argument("--probe_settings", type=str)
@@ -64,46 +70,63 @@ def main(spark: SparkSession):
     queries = spark.read.table(args.queries).where(F.col("id") < args.num_queries)
     ground_truth = {row.id: row.neighbors for row in spark.read.table(args.ground_truth).collect()}
 
-    with HnswSimilarityModel.read().load(args.model) as model:
-        model.setK(args.k)
-        num_partitions = model.partitionSummaries().count()
+    partitioner = BalancedPartitionerModel.load(args.partitioner) if args.partitioner else None
 
-        search(model, queries.limit(10))
+    metrics = []
+    for ef in [int(value) for value in args.ef_values.split(",")]:
+        hnsw = HnswSimilarity(
+            identifierCol="id",
+            featuresCol="features",
+            distanceFunction="euclidean",
+            numPartitions=args.num_partitions,
+            numThreads=args.num_threads,
+            initialModelPath=args.model,
+            ef=ef,
+            k=args.k,
+        )
 
-        metrics = []
-        if args.partitioner:
-            partitioner = BalancedPartitionerModel.load(args.partitioner)
-            model.setQueryPartitionsCol("partitions")
-            for strategy, value in parse_probe_settings(args.probe_settings):
-                num_probe, epsilon = configure(partitioner, strategy, value)
-                rows, seconds = search(model, partitioner.transform(queries))
-                probed = sum(row.probed for row in rows) / len(rows)
+        no_new_items = spark.read.table(args.vectors).limit(0)
+        if partitioner:
+            hnsw.setPartitionCol("partition")
+            no_new_items = partitioner.assignItems(no_new_items)
+
+        with hnsw.fit(no_new_items) as model:
+            search(model, queries.limit(10))
+
+            if partitioner:
+                model.setQueryPartitionsCol("partitions")
+                for strategy, value in parse_probe_settings(args.probe_settings):
+                    num_probe, epsilon = configure(partitioner, strategy, value)
+                    rows, seconds = search(model, partitioner.transform(queries))
+                    probed = sum(row.probed for row in rows) / len(rows)
+                    metrics.append(
+                        (
+                            args.name,
+                            ef,
+                            strategy,
+                            num_probe,
+                            epsilon,
+                            probed,
+                            recall(rows, ground_truth, args.k),
+                            seconds,
+                            len(rows),
+                        )
+                    )
+            else:
+                rows, seconds = search(model, queries)
                 metrics.append(
                     (
                         args.name,
-                        strategy,
-                        num_probe,
-                        epsilon,
-                        probed,
+                        ef,
+                        "all",
+                        None,
+                        None,
+                        float(args.num_partitions),
                         recall(rows, ground_truth, args.k),
                         seconds,
                         len(rows),
                     )
                 )
-        else:
-            rows, seconds = search(model, queries)
-            metrics.append(
-                (
-                    args.name,
-                    "all",
-                    None,
-                    None,
-                    float(num_partitions),
-                    recall(rows, ground_truth, args.k),
-                    seconds,
-                    len(rows),
-                )
-            )
 
     spark.createDataFrame(metrics, METRICS_SCHEMA).write.mode("append").saveAsTable(args.metrics_output)
 

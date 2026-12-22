@@ -17,8 +17,9 @@ schema with a volume and a job that
 3. builds a brute force index on the partitioned vectors
 4. computes the exact neighbors of the first `num_queries` queries into the `ground_truth` table, and for every probe
    setting how many of them the selected partitions hold
-5. builds an hnsw index on the partitioned vectors and measures its recall for every probe setting
-6. builds an hnsw index on vectors partitioned by identifier and measures its recall when it searches every partition
+5. builds an hnsw index on the partitioned vectors and measures its recall for every value of `ef` and probe setting
+6. builds an hnsw index on vectors partitioned by identifier and measures its recall for every value of `ef` when it
+   searches every partition
 
 All indices use the euclidean distance and are built one after the other, so they don't compete for the cluster.
 
@@ -55,6 +56,7 @@ Use `--var` to override the defaults. `node_type_id` must be an instance type of
 | `num_threads`     | `3`                        | cores per index partition                                                   |
 | `num_vectors`     | `10000000`                 | number of Deep1B vectors to index, at most 1,000,000,000                    |
 | `num_queries`     | `1000`                     | number of queries to evaluate with, at most 10,000                          |
+| `ef_values`       | `100,200,400,800`          | values of `ef` to evaluate the hnsw indices with                            |
 | `probe_settings`  | `fixed:1,...,adaptive:0.2` | probe settings to evaluate, `fixed:<numProbe>` or `adaptive:<probeEpsilon>` |
 
 The cluster uses on-demand instances, because indices live in executor memory and are lost when a spot instance is
@@ -78,9 +80,10 @@ The bundle is deployed in development mode, so the schema and job are prefixed w
 
 ## Reading the results
 
-The `metrics` table has one row for every index and probe setting:
+The `metrics` table has one row for every index, value of `ef` and probe setting:
 
 - `name` is `bruteforce`, `hnsw_partitioned` or `hnsw_baseline`
+- `ef` is the `ef` the hnsw index searched with. The index is loaded again for every value
 - `strategy`, `num_probe` and `probe_epsilon` are the probe settings of the partitioner, or `all` for the baseline
 - `partitions_probed` is the mean number of partitions a query was sent to
 - `recall` is the fraction of the 10 exact neighbors that were found. For `bruteforce` this is the fraction the
@@ -89,9 +92,9 @@ The `metrics` table has one row for every index and probe setting:
 
 For example
 
-    SELECT name, strategy, num_probe, probe_epsilon, partitions_probed, recall, seconds
+    SELECT name, ef, strategy, num_probe, probe_epsilon, partitions_probed, recall, seconds
     FROM <catalog>.<schema>.metrics
-    ORDER BY name, partitions_probed
+    ORDER BY name, ef, partitions_probed
 
 The `partition_sizes` table shows how balanced the partitions are, and the `build_times` table how long fitting the
 partitioner and building each index took.

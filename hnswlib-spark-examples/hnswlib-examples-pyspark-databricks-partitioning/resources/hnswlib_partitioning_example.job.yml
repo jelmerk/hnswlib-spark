@@ -147,6 +147,14 @@ resources:
             parameters:
               - --model
               - "{{job.parameters.models_path}}/hnsw_index_partitioned"
+              - --vectors
+              - "{{job.parameters.output_schema}}.vectors"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --num_threads
+              - ${var.num_threads}
+              - --ef_values
+              - ${var.ef_values}
               - --name
               - hnsw_partitioned
               - --partitioner
@@ -201,6 +209,14 @@ resources:
             parameters:
               - --model
               - "{{job.parameters.models_path}}/hnsw_index_baseline"
+              - --vectors
+              - "{{job.parameters.output_schema}}.vectors"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --num_threads
+              - ${var.num_threads}
+              - --ef_values
+              - ${var.ef_values}
               - --name
               - hnsw_baseline
               - --queries
