@@ -51,25 +51,16 @@ private[partitioning] final class Centroids(val numClusters: Int, val dimensions
     distances
   }
 
-  /** The nearest and second nearest centroid. The second nearest is -1 when there is only one centroid. */
-  def nearestTwo(vector: Array[Double]): (Int, Int) = {
+  def nearest(vector: Array[Double]): Int = {
     val distances = squaredDistances(vector)
-    var first     = -1
-    var second    = -1
-    var c         = 0
+    var nearest   = 0
+    var c         = 1
     while (c < numClusters) {
-      if (first < 0 || distances(c) < distances(first)) {
-        second = first
-        first = c
-      } else if (second < 0 || distances(c) < distances(second)) {
-        second = c
-      }
+      if (distances(c) < distances(nearest)) nearest = c
       c += 1
     }
-    (first, second)
+    nearest
   }
-
-  def nearest(vector: Array[Double]): Int = nearestTwo(vector)._1
 
   private def checkDimensions(vector: Array[Double]): Unit =
     if (vector.length != dimensions) {

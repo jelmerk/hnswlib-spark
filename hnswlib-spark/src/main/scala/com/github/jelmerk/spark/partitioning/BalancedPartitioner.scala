@@ -565,7 +565,8 @@ class BalancedPartitioner(override val uid: String)
       .mapPartitions { it =>
         val counts = mutable.HashMap.empty[(Int, Int), Long]
         it.foreach { v =>
-          val pair = CentroidIndex.nearestTwo(broadcastIndex.value, v)
+          val (clusters, _) = CentroidIndex.nearestClusters(broadcastIndex.value, v, 2)
+          val pair          = (clusters(0), if (clusters.length > 1) clusters(1) else -1)
           counts.update(pair, counts.getOrElse(pair, 0L) + 1L)
         }
         counts.iterator

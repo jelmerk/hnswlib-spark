@@ -19,14 +19,15 @@ class CentroidIndexSpec extends AnyWordSpec {
   private val hnsw       = CentroidIndex(centroids, approximate = true)
   private val queries    = (0 until 200).map(_ => Array.fill(8)(random.nextGaussian()))
 
-  private def nearestTwo(index: CentroidIndex.SearchIndex) = queries.map(CentroidIndex.nearestTwo(index, _))
+  private def nearestTwo(index: CentroidIndex.SearchIndex) =
+    queries.map(CentroidIndex.nearestClusters(index, _, 2)._1.toSeq)
+
+  private val exactNearestTwo = queries.map(q => Routing.sortedClusters(centroids.squaredDistances(q)).take(2).toSeq)
 
   "Centroids" should {
 
-    "find the nearest two centroids by comparing with every centroid" in {
-      val sorted = Routing.sortedClusters(centroids.squaredDistances(queries.head))
-
-      centroids.nearestTwo(queries.head) should be((sorted(0), sorted(1)))
+    "find the nearest centroid by comparing with every centroid" in {
+      queries.map(centroids.nearest) should be(exactNearestTwo.map(_.head))
     }
   }
 
@@ -38,11 +39,11 @@ class CentroidIndexSpec extends AnyWordSpec {
     }
 
     "find the same nearest clusters as the centroids with a brute force index" in {
-      nearestTwo(bruteForce) should be(queries.map(centroids.nearestTwo))
+      nearestTwo(bruteForce) should be(exactNearestTwo)
     }
 
     "find nearly the same nearest clusters with an HNSW index" in {
-      val agreement = nearestTwo(hnsw).zip(queries.map(centroids.nearestTwo)).count { case (a, b) => a == b }
+      val agreement = nearestTwo(hnsw).zip(exactNearestTwo).count { case (a, b) => a == b }
 
       agreement.toDouble / queries.size should be >= 0.95
     }
@@ -87,17 +88,14 @@ class CentroidIndexSpec extends AnyWordSpec {
       }
     }
 
-    "return -1 as the second nearest cluster when there is only one cluster" in {
-      CentroidIndex.nearestTwo(
-        CentroidIndex(Centroids(Seq(Array(1.0, 2.0))), approximate = false),
-        Array(0.0, 0.0)
-      ) should be(
-        (0, -1)
-      )
+    "return fewer clusters than requested when the index holds fewer" in {
+      val single = CentroidIndex(Centroids(Seq(Array(1.0, 2.0))), approximate = false)
+
+      CentroidIndex.nearestClusters(single, Array(0.0, 0.0), 2)._1.toSeq should be(Seq(0))
     }
 
     "reject a vector with different dimensions" in {
-      an[IllegalArgumentException] should be thrownBy CentroidIndex.nearestTwo(hnsw, Array(1.0))
+      an[IllegalArgumentException] should be thrownBy CentroidIndex.nearest(hnsw, Array(1.0))
     }
   }
 }

@@ -63,12 +63,6 @@ private[partitioning] object CentroidIndex {
     (results.map(_.item().id).toArray, results.map(_.distance()).toArray)
   }
 
-  /** The nearest and second nearest cluster. The second nearest is -1 when there is only one cluster. */
-  def nearestTwo(index: SearchIndex, vector: Array[Double]): (Int, Int) = {
-    val (clusters, _) = nearestClusters(index, vector, 2)
-    (clusters(0), if (clusters.length > 1) clusters(1) else -1)
-  }
-
   def nearest(index: SearchIndex, vector: Array[Double]): Int = nearestClusters(index, vector, 1)._1(0)
 
   /** Writes the index to the stream, and closes it. */
