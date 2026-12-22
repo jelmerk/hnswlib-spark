@@ -59,9 +59,9 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
   "BalancedPartitioner" should {
 
-    Seq("fm", "reldg", "none").foreach { refinement =>
-      s"assign items to partitions within the balance tolerance with refinement $refinement" in {
-        val fitted = partitioner.copy(ParamMap.empty).setPackingRefinement(refinement)
+    Seq(10, 0).foreach { maxPasses =>
+      s"assign items to partitions within the balance tolerance with $maxPasses refinement passes" in {
+        val fitted = partitioner.copy(ParamMap.empty).setMaxRefinementPasses(maxPasses)
         val counts = partitionCounts(fitted.fit(items).assignItems(items))
 
         counts.keySet should be((0 until numPartitions).toSet)

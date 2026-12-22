@@ -216,27 +216,13 @@ private[partitioning] trait BalancedPartitionerParams
   /** @group getParam */
   final def getSplitFactor: Int = $(splitFactor)
 
-  /** Param for the refinement applied after packing the clusters into partitions. One of `fm` (Fiduccia–Mattheyses),
-    * `reldg` (restreaming linear deterministic greedy) or `none`. Default: `reldg`
-    *
-    * @group param
-    */
-  final val packingRefinement = new Param[String](
-    this,
-    "packingRefinement",
-    "refinement applied after packing, one of fm, reldg or none",
-    ParamValidators.inArray(Packing.Refinements.toArray)
-  )
-
-  /** @group getParam */
-  final def getPackingRefinement: String = $(packingRefinement)
-
-  /** Param for the maximum number of refinement passes. Default: 10
+  /** Param for the maximum number of passes that refine the partitions after packing. 0 disables refinement. Default:
+    * 10
     *
     * @group param
     */
   final val maxRefinementPasses =
-    new IntParam(this, "maxRefinementPasses", "maximum number of refinement passes", ParamValidators.gt(0))
+    new IntParam(this, "maxRefinementPasses", "maximum number of refinement passes", ParamValidators.gtEq(0))
 
   /** @group getParam */
   final def getMaxRefinementPasses: Int = $(maxRefinementPasses)
@@ -274,7 +260,6 @@ private[partitioning] trait BalancedPartitionerParams
   setDefault(
     balanceTolerance       -> 0.05,
     splitFactor            -> 8,
-    packingRefinement      -> "reldg",
     maxRefinementPasses    -> 10,
     twoLevelThreshold      -> 1024,
     centroidIndexThreshold -> 4096,
@@ -367,9 +352,6 @@ class BalancedPartitioner(override val uid: String)
 
   /** @group setParam */
   def setSplitFactor(value: Int): this.type = set(splitFactor, value)
-
-  /** @group setParam */
-  def setPackingRefinement(value: String): this.type = set(packingRefinement, value)
 
   /** @group setParam */
   def setMaxRefinementPasses(value: Int): this.type = set(maxRefinementPasses, value)
@@ -466,7 +448,6 @@ class BalancedPartitioner(override val uid: String)
         partitions,
         minLoad,
         capacity,
-        getPackingRefinement,
         getMaxRefinementPasses,
         getSeed
       )

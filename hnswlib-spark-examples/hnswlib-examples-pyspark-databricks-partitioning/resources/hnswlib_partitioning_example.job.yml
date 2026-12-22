@@ -57,8 +57,6 @@ resources:
               - "{{job.parameters.models_path}}/partitioner"
               - --num_partitions
               - ${var.num_partitions}
-              - --packing_refinement
-              - ${var.packing_refinement}
               - --sizes_output
               - "{{job.parameters.output_schema}}.partition_sizes"
               - --build_times_output

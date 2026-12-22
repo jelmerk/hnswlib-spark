@@ -203,32 +203,27 @@ The partitioner runs on the driver, in pure Scala with no native dependencies:
 
    This gives a balanced, spatially coherent starting point, similar to a PCA tree. Splitting at cluster boundaries
    leaves small imbalances that accumulate over the levels, which the rebalancing step removes.
-2. **Refinement with balance-constrained local moves.** Two refiners are implemented and compared in the evaluation
-   (section 9), selected with `packingRefinement` (`none` skips refinement):
-   - `fm`: Fiduccia–Mattheyses passes. Repeatedly move the boundary cluster with the largest gain (the reduction in
-     edge cut) to an adjacent shard, but only if both shards stay within capacity.
-   - `reldg`: restreaming LDG (Nishimura & Ugander 2013) on the cluster graph. Every pass streams over the clusters
-     in the same random order into empty shards, placing each cluster c in the shard p that maximises
+2. **Refinement with restreaming LDG** (Nishimura & Ugander 2013) on the cluster graph. Every pass streams over the
+   clusters in the same random order into empty shards, placing each cluster c in the shard p that maximises
 
-     ```
-     w(c, p) · (1 − load(p) / C)
-     ```
+   ```
+   w(c, p) · (1 − load(p) / C)
+   ```
 
-     where `w(c, p)` is the total edge weight from c to clusters in p, `load(p)` is the item count placed in p so far
-     in this pass and `C = (1 + δ) · N / P` is the capacity. Clusters not yet streamed in the pass count in the shard
-     the previous pass gave them. Clusters that would push a shard over C are not placed there. Starting every pass
-     from empty shards matters: with full shards and a tight capacity, the shard a cluster was just taken out of is
-     always the emptiest and wins.
+   where `w(c, p)` is the total edge weight from c to clusters in p, `load(p)` is the item count placed in p so far in
+   this pass and `C = (1 + δ) · N / P` is the capacity. Clusters not yet streamed in the pass count in the shard the
+   previous pass gave them. Clusters that would push a shard over C are not placed there. Starting every pass from
+   empty shards matters: with full shards and a tight capacity, the shard a cluster was just taken out of is always the
+   emptiest and wins. Refinement stops when a pass changes no assignment or after `maxRefinementPasses` passes, and
+   keeps the assignment with the lowest cut within capacity. `maxRefinementPasses = 0` disables it.
 
-   `fm` stops when a pass improves the cut by less than 0.1%. `reldg` stops when a pass changes no assignment, and
-   keeps the assignment with the lowest cut within capacity.
+   Shards also have a lower limit of `(1 − δ) · N / P`. The rebalancing step runs again after refinement and moves
+   clusters into shards below it with the least added cut.
 
-   Shards also have a lower limit of `(1 − δ) · N / P`. FM never takes a shard below it, and the rebalancing step,
-   which runs again after refinement, moves clusters into shards below it with the least added cut. Without the lower
-   limit, FM filled some shards up to the capacity and let others shrink: on 10M Deep1B vectors with 16 shards the
-   smallest shard held 0.64 times the average. ReLDG discounts placements by how full a shard is and spread the load
-   more evenly (smallest 0.90 times the average on 200k Deep1B vectors, against 0.71 for FM) at the same recall, so
-   it is the default.
+   Fiduccia–Mattheyses refinement was implemented and compared as well. With the lower limit both refiners reached
+   the same balance and the same recall on 200k Deep1B vectors (68.1% and 68.5% of the true neighbours in the nearest
+   shard), so only ReLDG is kept: it is simpler, and it carries over to item-level refinement (5.5), which FM, moving
+   one cluster at a time, does not. Without refinement, the nearest shard held 62.0% of the true neighbours.
 3. Optionally, use a multilevel scheme for F > 10⁵:
    - coarsen by heavy-edge matching;
    - partition the coarsest graph;
@@ -435,7 +430,7 @@ val results = hnswModel
 | `centroidIndexThreshold` | 4096 | Number of fine clusters above which an HNSW index over the centroids is used |
 | `balanceTolerance` | 0.05 | δ |
 | `splitFactor` | 8 | γ: fine clusters larger than `N / (γ · P)` are split |
-| `packingRefinement` | `reldg` | Refiner for the cluster graph: `fm` or `reldg` |
+| `maxRefinementPasses` | 10 | Maximum number of refinement passes. 0 disables refinement. |
 | `itemRefinementPasses` | 0 | Maximum ReLDG passes on the item kNN graph. 0 disables item-level refinement. |
 | `graphK` | 10 | Neighbours per item in the kNN graph |
 | `moveProbability` | 0.3 | Probability that a proposed ReLDG move is applied in a pass |
@@ -510,7 +505,7 @@ The moved clusters would have to be reindexed. This is out of scope for version 
 1. Packing without refinement, i.e. principal-component bisection only.
 2. Edge source for packing: edges of an HNSW graph over the centroids, against the affinity counts `A`.
 3. Fine clusters per shard: 16, 64, 256 and 1,024.
-4. Full packing with `fm` refinement, then with `reldg` refinement.
+4. Full packing with and without refinement.
 5. Item-level ReLDG refinement on top of packing, against the number of passes and `graphK`.
 6. Full packing plus replication with SPANN's rule, then with SOAR's rule, then with the graph-based rule.
 7. Routing with `fixed`, `adaptive` and `coverage`.
@@ -536,7 +531,7 @@ The moved clusters would have to be reindexed. This is out of scope for version 
    - Implement baseline 3 as a stepping stone. It exercises the full API with a simple algorithm.
 2. **Core.**
    - Fine clustering, assignment statistics, splitting.
-   - Driver-side balanced graph packing with both `fm` and `reldg` refinement.
+   - Driver-side balanced graph packing with ReLDG refinement.
    - Routing through fine clusters with `fixed` and `adaptive`.
    - Persistence and the Python wrapper.
 3. **Replication.**

@@ -41,8 +41,6 @@ private[partitioning] object ClusterGraph {
 /** Packs clusters into balanced partitions while keeping the weight of edges between partitions low. */
 private[partitioning] object Packing {
 
-  val Refinements: Set[String] = Set("fm", "reldg", "none")
-
   private val PowerIterations = 25
 
   def pack(
@@ -51,18 +49,12 @@ private[partitioning] object Packing {
       numPartitions: Int,
       minLoad: Long,
       capacity: Long,
-      refinement: String,
       maxPasses: Int,
       seed: Long
   ): Array[Int] = {
     val assignment = bisect(centroids, graph.nodeWeights, numPartitions, seed)
     rebalance(graph, assignment, numPartitions, minLoad, capacity)
-    refinement match {
-      case "fm"    => refineFm(graph, assignment, numPartitions, minLoad, capacity, maxPasses)
-      case "reldg" => refineReldg(graph, assignment, numPartitions, capacity, maxPasses, seed)
-      case "none"  => ()
-      case other   => throw new IllegalArgumentException(s"Unknown refinement $other.")
-    }
+    refineReldg(graph, assignment, numPartitions, capacity, maxPasses, seed)
     rebalance(graph, assignment, numPartitions, minLoad, capacity)
     assignment
   }
@@ -203,103 +195,6 @@ private[partitioning] object Packing {
       }
       c += 1
     }
-    best
-  }
-
-  /** k-way Fiduccia–Mattheyses refinement that only makes moves keeping every partition within the capacity, and never
-    * takes a partition below the minimum load.
-    */
-  def refineFm(
-      graph: ClusterGraph,
-      assignment: Array[Int],
-      numPartitions: Int,
-      minLoad: Long,
-      capacity: Long,
-      maxPasses: Int
-  ): Unit = {
-    val partitionLoads = loads(graph.nodeWeights, assignment, numPartitions)
-    var pass           = 0
-    var improving      = true
-    while (pass < maxPasses && improving) {
-      val cutBefore = edgeCut(graph, assignment)
-      val gain      = fmPass(graph, assignment, partitionLoads, minLoad, capacity)
-      improving = gain > 0 && gain >= cutBefore * 0.001
-      pass += 1
-    }
-  }
-
-  private def fmPass(
-      graph: ClusterGraph,
-      assignment: Array[Int],
-      partitionLoads: Array[Long],
-      minLoad: Long,
-      capacity: Long
-  ): Long = {
-    val locked = new Array[Boolean](graph.numNodes)
-    val queue  = mutable.PriorityQueue.empty[(Long, Int)](Ordering.by[(Long, Int), Long](_._1))
-
-    def bestMove(v: Int): Option[(Int, Long)] = {
-      val weight  = graph.nodeWeights(v)
-      val own     = assignment(v)
-      val conn    = connections(graph, assignment, v)
-      val ownConn = conn.getOrElse(own, 0L)
-      conn.iterator
-        .filter { case (target, _) =>
-          target != own && partitionLoads(target) + weight <= capacity && partitionLoads(own) - weight >= minLoad
-        }
-        .map { case (target, weightToTarget) => target -> (weightToTarget - ownConn) }
-        .reduceOption((a, b) => if (b._2 > a._2) b else a)
-    }
-
-    (0 until graph.numNodes).foreach(v => bestMove(v).foreach { case (_, gain) => queue.enqueue((gain, v)) })
-
-    val moves           = mutable.ArrayBuffer.empty[(Int, Int)]
-    val maxNonImproving = math.max(50, graph.numNodes / 100)
-    var cumulative      = 0L
-    var best            = 0L
-    var bestLength      = 0
-    var sinceBest       = 0
-
-    while (queue.nonEmpty && sinceBest < maxNonImproving) {
-      val (queuedGain, v) = queue.dequeue()
-      if (!locked(v)) {
-        bestMove(v).foreach { case (target, gain) =>
-          if (gain == queuedGain) {
-            val from   = assignment(v)
-            val weight = graph.nodeWeights(v)
-            assignment(v) = target
-            partitionLoads(from) -= weight
-            partitionLoads(target) += weight
-            locked(v) = true
-            moves += ((v, from))
-            cumulative += gain
-            if (cumulative > best) {
-              best = cumulative
-              bestLength = moves.size
-              sinceBest = 0
-            } else {
-              sinceBest += 1
-            }
-            graph.neighbors(v).foreach { u =>
-              if (!locked(u)) bestMove(u).foreach { case (_, g) => queue.enqueue((g, u)) }
-            }
-          } else {
-            queue.enqueue((gain, v))
-          }
-        }
-      }
-    }
-
-    var i = moves.size - 1
-    while (i >= bestLength) {
-      val (v, from) = moves(i)
-      val weight    = graph.nodeWeights(v)
-      partitionLoads(assignment(v)) -= weight
-      partitionLoads(from) += weight
-      assignment(v) = from
-      i -= 1
-    }
-
     best
   }
 

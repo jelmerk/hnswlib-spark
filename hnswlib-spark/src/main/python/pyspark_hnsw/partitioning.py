@@ -191,17 +191,10 @@ class _BalancedPartitionerParams(
         typeConverter=TypeConverters.toInt,
     )
 
-    packingRefinement: Param[str] = Param(
-        Params._dummy(),
-        "packingRefinement",
-        "refinement applied after packing, one of fm, reldg or none",
-        typeConverter=TypeConverters.toString,
-    )
-
     maxRefinementPasses: Param[int] = Param(
         Params._dummy(),
         "maxRefinementPasses",
-        "maximum number of refinement passes",
+        "maximum number of refinement passes, 0 disables refinement",
         typeConverter=TypeConverters.toInt,
     )
 
@@ -224,7 +217,6 @@ class _BalancedPartitionerParams(
         self._setDefault(
             balanceTolerance=0.05,
             splitFactor=8,
-            packingRefinement="reldg",
             maxRefinementPasses=10,
             twoLevelThreshold=1024,
             centroidIndexThreshold=4096,
@@ -261,12 +253,6 @@ class _BalancedPartitionerParams(
         Gets the value of splitFactor or its default value.
         """
         return self.getOrDefault(self.splitFactor)
-
-    def getPackingRefinement(self) -> str:
-        """
-        Gets the value of packingRefinement or its default value.
-        """
-        return self.getOrDefault(self.packingRefinement)
 
     def getMaxRefinementPasses(self) -> int:
         """
@@ -396,7 +382,6 @@ class BalancedPartitioner(
         sampleFraction: Optional[float] = None,
         balanceTolerance: float = 0.05,
         splitFactor: int = 8,
-        packingRefinement: str = "reldg",
         maxRefinementPasses: int = 10,
         twoLevelThreshold: int = 1024,
         centroidIndexThreshold: int = 4096,
@@ -457,12 +442,6 @@ class BalancedPartitioner(
         Sets the value of :py:attr:`splitFactor`.
         """
         return self._set(splitFactor=value)
-
-    def setPackingRefinement(self, value: str) -> "BalancedPartitioner":
-        """
-        Sets the value of :py:attr:`packingRefinement`.
-        """
-        return self._set(packingRefinement=value)
 
     def setMaxRefinementPasses(self, value: int) -> "BalancedPartitioner":
         """
@@ -552,7 +531,6 @@ class BalancedPartitioner(
         sampleFraction: Optional[float] = None,
         balanceTolerance: float = 0.05,
         splitFactor: int = 8,
-        packingRefinement: str = "reldg",
         maxRefinementPasses: int = 10,
         twoLevelThreshold: int = 1024,
         centroidIndexThreshold: int = 4096,
