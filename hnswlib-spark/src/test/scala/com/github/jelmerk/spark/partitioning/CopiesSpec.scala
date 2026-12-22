@@ -26,6 +26,20 @@ class CopiesSpec extends AnyWordSpec {
     }
   }
 
+  "Copies.bin" should {
+
+    "put a ratio in the bin whose edge is the first at or above it" in {
+      Copies.bin(0.9) should be(Some(0))
+      Copies.bin(1.0015) should be(Some(2))
+      Copies.binEdge(1) should be < 1.0015
+      Copies.binEdge(2) should be >= 1.0015
+    }
+
+    "leave out ratios above 10" in {
+      Copies.bin(10.5) should be(None)
+    }
+  }
+
   "Copies.plan" should {
 
     val candidates = (1 to 10).map(i => (Some((1, 1.0 + i / 10.0)), 200.0))
@@ -34,29 +48,29 @@ class CopiesSpec extends AnyWordSpec {
       val plan = Copies.plan(candidates, Array(1000L, 1000L), numItems = 2000L, copyFactor = 1.3, capacity = 2000L)
 
       plan.thresholds(1) should be(1.3 +- 1e-9)
-      plan.estimatedCopies(1) should be(600L)
+      plan.numCopies(1) should be(600L)
     }
 
     "copy fewer items into a partition that would otherwise exceed the capacity" in {
       val plan = Copies.plan(candidates, Array(1000L, 1000L), numItems = 2000L, copyFactor = 1.3, capacity = 1400L)
 
       plan.thresholds(1) should be(1.2 +- 1e-9)
-      plan.estimatedCopies(1) should be(400L)
+      plan.numCopies(1) should be(400L)
     }
 
-    "weigh each sampled item by the number of items it stands for" in {
+    "count each candidate as often as its weight" in {
       val weighted = Seq((Some((1, 1.1)), 1.0), (Some((1, 1.2)), 1.0), (Some((1, 1.3)), 300.0), (Some((1, 1.4)), 300.0))
       val plan     = Copies.plan(weighted, Array(1000L, 1000L), numItems = 2000L, copyFactor = 1.15, capacity = 2000L)
 
       plan.thresholds(1) should be(1.3 +- 1e-9)
-      plan.estimatedCopies(1) should be(302L)
+      plan.numCopies(1) should be(302L)
     }
 
     "copy nothing with a copy factor of one" in {
       val plan = Copies.plan(candidates, Array(1000L, 1000L), numItems = 2000L, copyFactor = 1.0, capacity = 2000L)
 
       plan.thresholds.toSeq should be(Seq(0.0, 0.0))
-      plan.estimatedCopies.toSeq should be(Seq(0L, 0L))
+      plan.numCopies.toSeq should be(Seq(0L, 0L))
     }
   }
 }

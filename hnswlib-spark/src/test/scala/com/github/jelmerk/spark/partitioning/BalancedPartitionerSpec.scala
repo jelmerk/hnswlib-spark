@@ -151,6 +151,16 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       )
       routingRecall(withCopies, frame, points) should be > routingRecall(withoutCopies, frame, points)
 
+      val stored = withCopies
+        .partitionSizes()
+        .select(col("partition"), col("numItems") + col("numCopies"))
+        .as[(Int, Long)]
+        .collect()
+        .toMap
+      stored should be(assigned.groupBy { case (_, partition) => partition }.map { case (p, rows) =>
+        p -> rows.length.toLong
+      })
+
       saveAndLoad(withCopies, frame).copies.thresholds.toSeq should be(withCopies.copies.thresholds.toSeq)
     }
 

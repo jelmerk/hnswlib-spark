@@ -318,9 +318,9 @@ class BalancedPartitionerModel(
 
     def partitionSizes(self) -> DataFrame:
         """
-        Returns for each partition the number of items whose nearest cluster is in it and the number of fine
-        clusters, as counted when the partitioner was fitted, and the number of copies it receives, estimated from a
-        sample.
+        Returns for each partition the number of items whose nearest cluster is in it, the number of fine clusters
+        and the number of copies of items from other partitions it receives, as counted when the partitioner was
+        fitted.
         """
         assert self._java_obj is not None
         return self._call_java("partitionSizes")

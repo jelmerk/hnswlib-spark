@@ -424,13 +424,7 @@ class BalancedPartitioner(override val uid: String)
     val sample = vectors.sample(withReplacement = false, fraction, getSeed).persist(StorageLevel.MEMORY_AND_DISK)
 
     try {
-      val (training, calibration) =
-        if (getCopyFactor > 1.0) {
-          val Array(trainingPart, calibrationPart) = sample.randomSplit(Array(0.9, 0.1), getSeed)
-          (trainingPart, calibrationPart)
-        } else (sample, sample)
-
-      val sampleSize = training.count()
+      val sampleSize = sample.count()
       if (sampleSize == 0) {
         throw new IllegalArgumentException("The sample is empty, increase sampleFraction.")
       }
@@ -446,8 +440,8 @@ class BalancedPartitioner(override val uid: String)
         getTol,
         getTwoLevelThreshold
       )
-      val initial   = FineClustering.fit(dataset.sparkSession, training, settings)
-      val centroids = Centroids(splitOversized(training, initial, sampleSize, partitions, spherical))
+      val initial   = FineClustering.fit(dataset.sparkSession, sample, settings)
+      val centroids = Centroids(splitOversized(sample, initial, sampleSize, partitions, spherical))
 
       val approximate = centroids.numClusters > getCentroidIndexThreshold
       logInfo(
@@ -498,22 +492,28 @@ class BalancedPartitioner(override val uid: String)
           val capacityWithCopies   = math.ceil((1.0 + getBalanceTolerance) * average * getCopyFactor).toLong
           val partitionsOfClusters = clusterPartitions
           val index                = broadcastIndex
-          val trainingCandidates   = training
-            .map(v => Copies.candidate(index.value, partitionsOfClusters, v)._2)
+          logInfo("Counting the items near partition boundaries that could be copied.")
+          val candidates = vectors
+            .mapPartitions { it =>
+              val counts = mutable.HashMap.empty[(Int, Int), Long]
+              it.foreach { v =>
+                Copies.candidate(index.value, partitionsOfClusters, v)._2.foreach { case (partition, ratio) =>
+                  Copies.bin(ratio).foreach { bin =>
+                    val key = (partition, bin)
+                    counts.update(key, counts.getOrElse(key, 0L) + 1L)
+                  }
+                }
+              }
+              counts.iterator
+            }
+            .reduceByKey(_ + _)
             .collect()
             .toSeq
-          val calibrationCandidates = calibration
-            .map(v => Copies.candidate(index.value, partitionsOfClusters, v)._2)
-            .collect()
-            .toSeq
-          val unseenWeight =
-            if (calibrationCandidates.isEmpty) 0.0
-            else math.max(0L, clusterSizes.sum - trainingCandidates.size).toDouble / calibrationCandidates.size
-          val candidates = trainingCandidates.map(_ -> 1.0) ++ calibrationCandidates.map(_ -> unseenWeight)
-          val plan       = Copies.plan(candidates, loads, clusterSizes.sum, getCopyFactor, capacityWithCopies)
+            .map { case ((partition, bin), count) => (Option((partition, Copies.binEdge(bin))), count.toDouble) }
+          val plan = Copies.plan(candidates, loads, clusterSizes.sum, getCopyFactor, capacityWithCopies)
           logInfo(
-            s"Copying an estimated ${plan.estimatedCopies.sum} items near partition boundaries into neighboring " +
-              s"partitions of at most $capacityWithCopies items."
+            s"Copying ${plan.numCopies.sum} items near partition boundaries into neighboring partitions of at most " +
+              s"$capacityWithCopies items."
           )
           plan
         } else Copies.Plan(Array.fill(partitions)(0.0), new Array[Long](partitions))
@@ -739,14 +739,14 @@ class BalancedPartitionerModel private[partitioning] (
     dataset.withColumn(getPartitionCol, explode(assign(col(getFeaturesCol))))
   }
 
-  /** Returns for each partition the number of items whose nearest cluster is in it and the number of fine clusters, as
-    * counted when the partitioner was fitted, and the number of copies it receives, estimated from a sample.
+  /** Returns for each partition the number of items whose nearest cluster is in it, the number of fine clusters and the
+    * number of copies of items from other partitions it receives, as counted when the partitioner was fitted.
     */
   def partitionSizes(): DataFrame = {
     val numItems    = Packing.loads(clusterSizes, clusterPartitions, numPartitions)
     val numClusters = Packing.loads(Array.fill(clusterPartitions.length)(1L), clusterPartitions, numPartitions)
     val rows        =
-      (0 until numPartitions).map(p => Row(p, numItems(p), numClusters(p).toInt, copies.estimatedCopies(p)))
+      (0 until numPartitions).map(p => Row(p, numItems(p), numClusters(p).toInt, copies.numCopies(p)))
     val schema = new StructType()
       .add("partition", IntegerType, nullable = false)
       .add("numItems", LongType, nullable = false)
@@ -786,7 +786,7 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       uid: String,
       numPartitions: Int,
       copyThresholds: Seq[Double],
-      estimatedCopies: Seq[Long],
+      numCopies: Seq[Long],
       paramMap: Map[String, String]
   )
 
@@ -804,7 +804,7 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
         uid = instance.uid,
         numPartitions = instance.numPartitions,
         copyThresholds = instance.copies.thresholds.toSeq,
-        estimatedCopies = instance.copies.estimatedCopies.toSeq,
+        numCopies = instance.copies.numCopies.toSeq,
         paramMap = instance.params
           .filter(instance.isSet)
           .map(param => param.name -> param.asInstanceOf[Param[Any]].jsonEncode(instance.getOrDefault(param)))
@@ -864,7 +864,7 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
         readIndex(new Path(path, IndexFile)),
         clusters.map(_.partition),
         clusters.map(_.size),
-        Copies.Plan(metadata.copyThresholds.toArray, metadata.estimatedCopies.toArray)
+        Copies.Plan(metadata.copyThresholds.toArray, metadata.numCopies.toArray)
       )
       metadata.paramMap.foreach { case (name, json) => model.setParamFromJson(name, json) }
       model

@@ -13,11 +13,23 @@ import com.github.jelmerk.hnswlib.scala.Index
 private[partitioning] object Copies {
 
   private val Candidates = 16
+  private val BinGrowth  = 1.001
+  private val MaxRatio   = 10.0
 
-  /** Thresholds on the distance ratio for copying an item into each partition, and the estimated number of copies each
-    * partition then receives.
+  /** Thresholds on the distance ratio for copying an item into each partition, and the number of copies each partition
+    * then receives.
     */
-  final case class Plan(thresholds: Array[Double], estimatedCopies: Array[Long])
+  final case class Plan(thresholds: Array[Double], numCopies: Array[Long])
+
+  /** The bin of a distance ratio. Bin b holds the ratios above `binEdge(b - 1)` up to `binEdge(b)`, and bin 0 the
+    * ratios up to 1. Ratios above 10 are never copied and have no bin.
+    */
+  def bin(ratio: Double): Option[Int] =
+    if (ratio.isNaN || ratio > MaxRatio) None
+    else if (ratio <= 1.0) Some(0)
+    else Some(math.ceil(math.log(ratio) / math.log(BinGrowth)).toInt)
+
+  def binEdge(bin: Int): Double = math.pow(BinGrowth, bin)
 
   /** The partition of the item's own cluster, and the partition of its candidate with the ratio of the distance to the
     * candidate and the distance to its own cluster. There is no candidate when none of the nearest clusters is in
@@ -58,7 +70,7 @@ private[partitioning] object Copies {
     * partition grow beyond the capacity.
     *
     * @param candidates
-    *   the candidate of each item in a sample of the items, with the number of items it stands for
+    *   candidates, each with the number of items that have it
     * @param baseLoads
     *   the number of items in each partition without copies
     * @param numItems
@@ -84,10 +96,10 @@ private[partitioning] object Copies {
 
     if (wanted <= 0.0 || copies.isEmpty) Plan(Array.fill(numPartitions)(0.0), new Array[Long](numPartitions))
     else {
-      val globalLimit     = limit(copies.map { case (_, ratio, weight) => (ratio, weight) }, wanted)
-      val byPartition     = copies.groupBy { case (partition, _, _) => partition }
-      val thresholds      = new Array[Double](numPartitions)
-      val estimatedCopies = new Array[Long](numPartitions)
+      val globalLimit = limit(copies.map { case (_, ratio, weight) => (ratio, weight) }, wanted)
+      val byPartition = copies.groupBy { case (partition, _, _) => partition }
+      val thresholds  = new Array[Double](numPartitions)
+      val numCopies   = new Array[Long](numPartitions)
 
       (0 until numPartitions).foreach { p =>
         val toPartition = byPartition
@@ -96,11 +108,11 @@ private[partitioning] object Copies {
         val allowed = math.max(0L, capacity - baseLoads(p)).toDouble
         thresholds(p) =
           if (toPartition.map(_._2).sum <= allowed) globalLimit else limit(toPartition, allowed, fill = false)
-        estimatedCopies(p) = math.round(toPartition.collect {
+        numCopies(p) = math.round(toPartition.collect {
           case (ratio, weight) if ratio <= thresholds(p) => weight
         }.sum)
       }
-      Plan(thresholds, estimatedCopies)
+      Plan(thresholds, numCopies)
     }
   }
 
