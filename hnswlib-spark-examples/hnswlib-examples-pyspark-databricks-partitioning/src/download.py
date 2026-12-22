@@ -51,7 +51,7 @@ def download(spark: SparkSession, url: str, num_vectors: int, output: str) -> No
         lambda chunk: read_vectors(url, dimensions, chunk[0], chunk[1])
     )
 
-    spark.createDataFrame(vectors, SCHEMA).write.mode("overwrite").saveAsTable(output)
+    spark.createDataFrame(vectors, SCHEMA).write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(output)
 
 
 def main(spark: SparkSession):

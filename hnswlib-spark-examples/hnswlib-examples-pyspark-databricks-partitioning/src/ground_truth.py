@@ -71,7 +71,7 @@ def main(spark: SparkSession):
         exact, _ = search(model, queries)
         spark.createDataFrame([(row.id, row.neighbors) for row in exact], "id long, neighbors array<long>").write.mode(
             "overwrite"
-        ).saveAsTable(args.ground_truth_output)
+        ).option("overwriteSchema", "true").saveAsTable(args.ground_truth_output)
         ground_truth = {row.id: row.neighbors for row in exact}
 
         model.setQueryPartitionsCol("partitions")
@@ -95,7 +95,9 @@ def main(spark: SparkSession):
                 )
             )
 
-    spark.createDataFrame(metrics, METRICS_SCHEMA).write.mode("overwrite").saveAsTable(args.metrics_output)
+    spark.createDataFrame(metrics, METRICS_SCHEMA).write.mode("overwrite").option(
+        "overwriteSchema", "true"
+    ).saveAsTable(args.metrics_output)
 
 
 if __name__ == "__main__":

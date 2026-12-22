@@ -28,10 +28,10 @@ def main(spark: SparkSession):
     seconds = time.monotonic() - start
 
     model.write().overwrite().save(args.output)
-    model.partitionSizes().write.mode("overwrite").saveAsTable(args.sizes_output)
+    model.partitionSizes().write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(args.sizes_output)
 
-    spark.createDataFrame([["partitioner", seconds]], "step string, seconds double").write.mode(
-        "overwrite"
+    spark.createDataFrame([["partitioner", seconds]], "step string, seconds double").write.mode("overwrite").option(
+        "overwriteSchema", "true"
     ).saveAsTable(args.build_times_output)
 
 
