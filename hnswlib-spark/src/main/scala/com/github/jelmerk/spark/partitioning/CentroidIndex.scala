@@ -1,7 +1,5 @@
 package com.github.jelmerk.spark.partitioning
 
-import java.io.{InputStream, OutputStream}
-
 import com.github.jelmerk.hnswlib.scala.{doubleEuclideanDistance, Index, Item}
 import com.github.jelmerk.hnswlib.scala.bruteforce.BruteForceIndex
 import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
@@ -10,7 +8,7 @@ private[partitioning] final case class CentroidItem(id: Int, vector: Array[Doubl
   override def dimensions: Int = vector.length
 }
 
-/** Brute force and HNSW indices over the cluster centroids, searched by euclidean distance. */
+/** Builds brute force and HNSW indices over the cluster centroids, searched by euclidean distance. */
 private[partitioning] object CentroidIndex {
 
   type SearchIndex = Index[Int, Array[Double], CentroidItem, Double]
@@ -44,30 +42,4 @@ private[partitioning] object CentroidIndex {
       bruteForce
     }
   }
-
-  def centroid(index: SearchIndex, cluster: Int): Array[Double] =
-    index
-      .get(cluster)
-      .map(_.vector)
-      .getOrElse(throw new IllegalArgumentException(s"Cluster $cluster does not exist."))
-
-  /** The k nearest clusters to the vector and their distances, nearest first. */
-  def nearestClusters(index: SearchIndex, vector: Array[Double], k: Int): (Array[Int], Array[Double]) = {
-    val dimensions = centroid(index, 0).length
-    if (vector.length != dimensions) {
-      throw new IllegalArgumentException(
-        s"Vector has ${vector.length} dimensions but the partitioner was fitted on $dimensions dimensions."
-      )
-    }
-    val results = index.findNearest(vector, k).sortBy(_.distance())
-    (results.map(_.item().id).toArray, results.map(_.distance()).toArray)
-  }
-
-  def nearest(index: SearchIndex, vector: Array[Double]): Int = nearestClusters(index, vector, 1)._1(0)
-
-  /** Writes the index to the stream, and closes it. */
-  def save(index: SearchIndex, out: OutputStream): Unit = index.save(out)
-
-  /** Reads an index written by [[CentroidIndex.save]]. */
-  def load(in: InputStream): SearchIndex = Index.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
 }
