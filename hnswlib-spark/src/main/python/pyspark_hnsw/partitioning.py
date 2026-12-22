@@ -198,6 +198,13 @@ class _BalancedPartitionerParams(
         typeConverter=TypeConverters.toInt,
     )
 
+    copyFactor: Param[float] = Param(
+        Params._dummy(),
+        "copyFactor",
+        "number of items stored, copies included, divided by the number of items",
+        typeConverter=TypeConverters.toFloat,
+    )
+
     twoLevelThreshold: Param[int] = Param(
         Params._dummy(),
         "twoLevelThreshold",
@@ -218,6 +225,7 @@ class _BalancedPartitionerParams(
             balanceTolerance=0.05,
             splitFactor=8,
             maxRefinementPasses=10,
+            copyFactor=1.0,
             twoLevelThreshold=1024,
             centroidIndexThreshold=4096,
             maxIter=20,
@@ -260,6 +268,12 @@ class _BalancedPartitionerParams(
         """
         return self.getOrDefault(self.maxRefinementPasses)
 
+    def getCopyFactor(self) -> float:
+        """
+        Gets the value of copyFactor or its default value.
+        """
+        return self.getOrDefault(self.copyFactor)
+
     def getTwoLevelThreshold(self) -> int:
         """
         Gets the value of twoLevelThreshold or its default value.
@@ -296,14 +310,17 @@ class BalancedPartitionerModel(
 
     def assignItems(self, dataset: DataFrame) -> DataFrame:
         """
-        Adds a column with the partition of each item.
+        Adds a column with the partition of each item. An item that is also copied into a neighboring partition appears
+        once for each partition it is stored in.
         """
         assert self._java_obj is not None
         return self._call_java("assignItems", dataset)
 
     def partitionSizes(self) -> DataFrame:
         """
-        Returns the number of items and fine clusters in each partition, as counted when the partitioner was fitted.
+        Returns for each partition the number of items whose nearest cluster is in it and the number of fine
+        clusters, as counted when the partitioner was fitted, and the number of copies it receives, estimated from a
+        sample.
         """
         assert self._java_obj is not None
         return self._call_java("partitionSizes")
@@ -383,6 +400,7 @@ class BalancedPartitioner(
         balanceTolerance: float = 0.05,
         splitFactor: int = 8,
         maxRefinementPasses: int = 10,
+        copyFactor: float = 1.0,
         twoLevelThreshold: int = 1024,
         centroidIndexThreshold: int = 4096,
         partitionCol: str = "partition",
@@ -448,6 +466,12 @@ class BalancedPartitioner(
         Sets the value of :py:attr:`maxRefinementPasses`.
         """
         return self._set(maxRefinementPasses=value)
+
+    def setCopyFactor(self, value: float) -> "BalancedPartitioner":
+        """
+        Sets the value of :py:attr:`copyFactor`.
+        """
+        return self._set(copyFactor=value)
 
     def setTwoLevelThreshold(self, value: int) -> "BalancedPartitioner":
         """
@@ -532,6 +556,7 @@ class BalancedPartitioner(
         balanceTolerance: float = 0.05,
         splitFactor: int = 8,
         maxRefinementPasses: int = 10,
+        copyFactor: float = 1.0,
         twoLevelThreshold: int = 1024,
         centroidIndexThreshold: int = 4096,
         partitionCol: str = "partition",
