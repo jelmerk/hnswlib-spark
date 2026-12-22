@@ -16,6 +16,8 @@ resources:
             node_type_id: ${var.node_type_id}
             num_workers: ${var.num_workers}
             data_security_mode: SINGLE_USER
+            aws_attributes:
+              availability: ON_DEMAND
             spark_conf:
               spark.executor.extraJavaOptions: --add-modules jdk.incubator.vector
 

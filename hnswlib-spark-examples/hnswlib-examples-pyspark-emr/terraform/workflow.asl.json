@@ -18,8 +18,8 @@
           "KeepJobFlowAliveWhenNoSteps": true,
           "Ec2SubnetId": "${subnet_id}",
           "InstanceGroups": [
-            { "Name": "Primary", "InstanceRole": "MASTER", "InstanceType": "${primary_instance_type}", "InstanceCount": 1 },
-            { "Name": "Core", "InstanceRole": "CORE", "InstanceType": "${core_instance_type}", "InstanceCount": ${num_workers} }
+            { "Name": "Primary", "InstanceRole": "MASTER", "Market": "ON_DEMAND", "InstanceType": "${primary_instance_type}", "InstanceCount": 1 },
+            { "Name": "Core", "InstanceRole": "CORE", "Market": "ON_DEMAND", "InstanceType": "${core_instance_type}", "InstanceCount": ${num_workers} }
           ]
         },
         "Configurations": [

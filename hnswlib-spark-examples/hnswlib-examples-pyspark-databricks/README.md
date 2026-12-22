@@ -43,6 +43,10 @@ Use `--var` to override the defaults. `node_type_id` must be an instance type of
     # GCP
     databricks bundle deploy --var="catalog=my_catalog" --var="node_type_id=n2-highmem-4"
 
+The cluster uses on-demand instances, because indices live in executor memory and are lost when a spot instance is
+reclaimed. The job cluster sets this with `aws_attributes`. On Azure use `azure_attributes` with
+`availability: ON_DEMAND_AZURE`, and on GCP `gcp_attributes` with `availability: ON_DEMAND_GCP`.
+
 | variable       | default           | description                                                        |
 |----------------|-------------------|--------------------------------------------------------------------|
 | `catalog`      | `main`            | catalog in which the schema is created                             |
