@@ -21,7 +21,7 @@ class LocalKMeansSpec extends AnyWordSpec {
 
       found should have size 3
       centers.foreach { center =>
-        found.map(SquaredEuclideanDistance(_, center)).min should be < 1.0
+        found.map(Centroids.squaredDistance(_, center)).min should be < 1.0
       }
     }
 

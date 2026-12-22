@@ -14,7 +14,7 @@ private[partitioning] object Routing {
     * decide the selection.
     *
     * @param nearestClusters
-    *   returns the k nearest clusters and their squared distances, nearest first
+    *   returns the k nearest clusters and their distances, nearest first
     * @param numClusters
     *   the total number of clusters
     * @return
@@ -33,10 +33,10 @@ private[partitioning] object Routing {
     var k      = math.min(numClusters, InitialCandidates)
     var result = Option.empty[Array[Int]]
     while (result.isEmpty) {
-      val (clusters, squaredDistances) = nearestClusters(k)
+      val (clusters, distances) = nearestClusters(k)
       result = select(
         clusters,
-        squaredDistances,
+        distances,
         complete = k >= numClusters,
         clusterPartitions,
         strategy,
@@ -54,8 +54,8 @@ private[partitioning] object Routing {
     *
     * @param clusters
     *   clusters, nearest first
-    * @param squaredDistances
-    *   squared distance from the query to each of the clusters
+    * @param distances
+    *   distance from the query to each of the clusters
     * @param complete
     *   whether the clusters include every cluster
     * @param clusterPartitions
@@ -69,7 +69,7 @@ private[partitioning] object Routing {
     */
   def select(
       clusters: Array[Int],
-      squaredDistances: Array[Double],
+      distances: Array[Double],
       complete: Boolean,
       clusterPartitions: Array[Int],
       strategy: String,
@@ -87,14 +87,14 @@ private[partitioning] object Routing {
     if (clusters.isEmpty) {
       if (complete) Some(Array.emptyIntArray) else None
     } else {
-      val threshold = (1.0 + epsilon) * math.sqrt(squaredDistances(0))
+      val threshold = (1.0 + epsilon) * distances(0)
       val selected  = mutable.LinkedHashSet.empty[Int]
       var i         = 0
       var done      = false
       while (i < clusters.length && !done) {
         val partition = clusterPartitions(clusters(i))
         if (!selected.contains(partition)) {
-          val withinThreshold = math.sqrt(squaredDistances(i)) <= threshold
+          val withinThreshold = distances(i) <= threshold
           if (strategy == "fixed" || selected.size < minProbe || withinThreshold) selected += partition
           else done = true
         }
@@ -106,9 +106,9 @@ private[partitioning] object Routing {
   }
 
   /** Cluster indices ordered by ascending distance. */
-  def sortedClusters(squaredDistances: Array[Double]): Array[Int] = {
-    val keys = Array.tabulate(squaredDistances.length) { c =>
-      (java.lang.Float.floatToRawIntBits(squaredDistances(c).toFloat).toLong << 32) | (c.toLong & 0xffffffffL)
+  def sortedClusters(distances: Array[Double]): Array[Int] = {
+    val keys = Array.tabulate(distances.length) { c =>
+      (java.lang.Float.floatToRawIntBits(distances(c).toFloat).toLong << 32) | (c.toLong & 0xffffffffL)
     }
     java.util.Arrays.sort(keys)
     keys.map(key => (key & 0xffffffffL).toInt)

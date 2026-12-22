@@ -7,7 +7,7 @@ import org.scalatest.wordspec.AnyWordSpec
 
 class RoutingSpec extends AnyWordSpec {
 
-  private val squaredDistances  = Array(1.0, 1.21, 1.44, 9.0, 1.0201)
+  private val distances         = Array(1.0, 1.1, 1.2, 3.0, 1.01)
   private val clusterPartitions = Array(0, 1, 2, 3, 0)
 
   private def route(
@@ -17,11 +17,11 @@ class RoutingSpec extends AnyWordSpec {
       maxProbe: Int = 8,
       epsilon: Double = 0.1
   ) = {
-    val sorted = Routing.sortedClusters(squaredDistances)
+    val sorted = Routing.sortedClusters(distances)
     Routing
       .route(
-        _ => (sorted, sorted.map(squaredDistances(_))),
-        squaredDistances.length,
+        _ => (sorted, sorted.map(distances(_))),
+        distances.length,
         clusterPartitions,
         strategy,
         numProbe,
@@ -87,7 +87,7 @@ class RoutingSpec extends AnyWordSpec {
     "not decide while farther clusters could still be selected" in {
       Routing.select(
         Array(0, 4),
-        Array(1.0, 1.0201),
+        Array(1.0, 1.01),
         complete = false,
         clusterPartitions,
         "fixed",
@@ -102,7 +102,7 @@ class RoutingSpec extends AnyWordSpec {
 
     "decide when the farther clusters are beyond epsilon" in {
       Routing
-        .select(Array(0, 1, 2), Array(1.0, 1.21, 1.44), complete = false, clusterPartitions, "adaptive", 4, 1, 8, 0.15)
+        .select(Array(0, 1, 2), Array(1.0, 1.1, 1.2), complete = false, clusterPartitions, "adaptive", 4, 1, 8, 0.15)
         .map(_.toSeq) should be(Some(Seq(0, 1)))
     }
   }
@@ -110,7 +110,7 @@ class RoutingSpec extends AnyWordSpec {
   "Routing.sortedClusters" should {
 
     "order clusters by ascending distance" in {
-      Routing.sortedClusters(squaredDistances).toSeq should be(Seq(0, 4, 1, 2, 3))
+      Routing.sortedClusters(distances).toSeq should be(Seq(0, 4, 1, 2, 3))
     }
   }
 }

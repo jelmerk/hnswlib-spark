@@ -50,7 +50,7 @@ private[partitioning] object LocalKMeans {
           }
         }
 
-        converged = centroids.indices.forall(c => SquaredEuclideanDistance(centroids(c), updated(c)) <= tol * tol)
+        converged = centroids.indices.forall(c => Centroids.squaredDistance(centroids(c), updated(c)) <= tol * tol)
         centroids = updated
         iteration += 1
       }
@@ -60,7 +60,7 @@ private[partitioning] object LocalKMeans {
   private def initialize(points: IndexedSeq[Array[Double]], k: Int, random: Random): IndexedSeq[Array[Double]] = {
     val chosen = new Array[Array[Double]](k)
     chosen(0) = points(random.nextInt(points.length))
-    val minDistances = points.map(p => SquaredEuclideanDistance(p, chosen(0))).toArray
+    val minDistances = points.map(p => Centroids.squaredDistance(p, chosen(0))).toArray
     var numChosen    = 1
     while (numChosen < k) {
       val total = minDistances.sum
@@ -79,7 +79,7 @@ private[partitioning] object LocalKMeans {
       chosen(numChosen) = points(next)
       var i = 0
       while (i < points.length) {
-        minDistances(i) = math.min(minDistances(i), SquaredEuclideanDistance(points(i), chosen(numChosen)))
+        minDistances(i) = math.min(minDistances(i), Centroids.squaredDistance(points(i), chosen(numChosen)))
         i += 1
       }
       numChosen += 1

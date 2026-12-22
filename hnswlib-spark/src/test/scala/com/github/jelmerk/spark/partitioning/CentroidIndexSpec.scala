@@ -54,7 +54,7 @@ class CentroidIndexSpec extends AnyWordSpec {
         clusters should have length 10
         distances.toSeq should be(distances.sorted.toSeq)
         clusters.indices.foreach { i =>
-          distances(i) should be(centroids.squaredDistances(queries.head)(clusters(i)) +- 1e-9)
+          distances(i) should be(math.sqrt(centroids.squaredDistances(queries.head)(clusters(i))) +- 1e-9)
         }
       }
     }

@@ -1,29 +1,13 @@
 package com.github.jelmerk.spark.partitioning
 
-import java.io.{InputStream, ObjectInput, ObjectOutput, ObjectOutputStream, OutputStream}
+import java.io.{InputStream, ObjectInput, ObjectOutput, OutputStream}
 
-import com.github.jelmerk.hnswlib.scala.{Index, Item, ObjectSerializer}
+import com.github.jelmerk.hnswlib.scala.{doubleEuclideanDistance, Index, Item, ObjectSerializer}
 import com.github.jelmerk.hnswlib.scala.bruteforce.BruteForceIndex
 import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
-import org.apache.commons.io.input.ClassLoaderObjectInputStream
 
 private[partitioning] final case class CentroidItem(id: Int, vector: Array[Double]) extends Item[Int, Array[Double]] {
   override def dimensions: Int = vector.length
-}
-
-private[partitioning] object SquaredEuclideanDistance
-    extends ((Array[Double], Array[Double]) => Double)
-    with Serializable {
-  override def apply(a: Array[Double], b: Array[Double]): Double = {
-    var sum = 0.0
-    var i   = 0
-    while (i < a.length) {
-      val d = a(i) - b(i)
-      sum += d * d
-      i += 1
-    }
-    sum
-  }
 }
 
 private[partitioning] object CentroidIdSerializer extends ObjectSerializer[Int] {
@@ -45,10 +29,13 @@ private[partitioning] object CentroidItemSerializer extends ObjectSerializer[Cen
   }
 }
 
-/** Brute force and HNSW indices over the cluster centroids, searched by squared euclidean distance. */
+/** Brute force and HNSW indices over the cluster centroids, searched by euclidean distance. */
 private[partitioning] object CentroidIndex {
 
   type SearchIndex = Index[Int, Array[Double], CentroidItem, Double]
+
+  private val BruteForce = 0
+  private val Hnsw       = 1
 
   private val M              = 16
   private val Ef             = 128
@@ -61,7 +48,7 @@ private[partitioning] object CentroidIndex {
     if (approximate) {
       val hnsw = HnswIndex[Int, Array[Double], CentroidItem, Double](
         centroids.dimensions,
-        SquaredEuclideanDistance,
+        doubleEuclideanDistance,
         centroids.numClusters,
         M,
         Ef,
@@ -75,7 +62,7 @@ private[partitioning] object CentroidIndex {
     } else {
       val bruteForce = BruteForceIndex[Int, Array[Double], CentroidItem, Double](
         centroids.dimensions,
-        SquaredEuclideanDistance
+        doubleEuclideanDistance
       )
       bruteForce.addAll(items)
       bruteForce
@@ -88,7 +75,7 @@ private[partitioning] object CentroidIndex {
       .map(_.vector)
       .getOrElse(throw new IllegalArgumentException(s"Cluster $cluster does not exist."))
 
-  /** The k nearest clusters to the vector and their squared distances, nearest first. */
+  /** The k nearest clusters to the vector and their distances, nearest first. */
   def nearestClusters(index: SearchIndex, vector: Array[Double], k: Int): (Array[Int], Array[Double]) = {
     val dimensions = centroid(index, 0).length
     if (vector.length != dimensions) {
@@ -108,17 +95,19 @@ private[partitioning] object CentroidIndex {
 
   def nearest(index: SearchIndex, vector: Array[Double]): Int = nearestClusters(index, vector, 1)._1(0)
 
-  /** Writes the index to the stream with Java serialization. */
+  /** Writes the kind of index followed by the index to the stream, and closes it. */
   def save(index: SearchIndex, out: OutputStream): Unit = {
-    val objectOut = new ObjectOutputStream(out)
-    objectOut.writeObject(index)
-    objectOut.flush()
+    out.write(index match {
+      case _: HnswIndex[_, _, _, _] => Hnsw
+      case _                        => BruteForce
+    })
+    index.save(out)
   }
 
-  /** Reads an index written by [[CentroidIndex.save]], resolving classes with the context class loader. */
-  def load(in: InputStream): SearchIndex =
-    new ClassLoaderObjectInputStream(Thread.currentThread().getContextClassLoader, in).readObject() match {
-      case index: Index[_, _, _, _] => index.asInstanceOf[SearchIndex]
-      case other => throw new IllegalArgumentException(s"Expected a centroid index but found $other.")
-    }
+  /** Reads an index written by [[CentroidIndex.save]]. */
+  def load(in: InputStream): SearchIndex = in.read() match {
+    case Hnsw       => HnswIndex.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
+    case BruteForce => BruteForceIndex.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
+    case other      => throw new IllegalArgumentException(s"Unknown centroid index kind $other.")
+  }
 }

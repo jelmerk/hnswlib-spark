@@ -105,6 +105,17 @@ private[partitioning] object Centroids {
     sum
   }
 
+  def squaredDistance(a: Array[Double], b: Array[Double]): Double = {
+    var sum = 0.0
+    var i   = 0
+    while (i < a.length) {
+      val d = a(i) - b(i)
+      sum += d * d
+      i += 1
+    }
+    sum
+  }
+
   /** Adds `b` to `a`, reusing `a` when it is not empty. */
   def addInPlace(a: Array[Double], b: Array[Double]): Array[Double] =
     if (a.isEmpty) b.clone()
