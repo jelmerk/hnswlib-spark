@@ -541,7 +541,7 @@ class BalancedPartitioner(override val uid: String)
 
   private def countPairs(
       vectors: RDD[Array[Double]],
-      broadcastIndex: Broadcast[CentroidIndex.SearchIndex]
+      broadcastIndex: Broadcast[Index[Int, Array[Double], CentroidItem, Double]]
   ): Array[((Int, Int), Long)] =
     vectors
       .mapPartitions { it =>
@@ -570,7 +570,7 @@ class BalancedPartitioner(override val uid: String)
 class BalancedPartitionerModel private[partitioning] (
     override val uid: String,
     val numPartitions: Int,
-    private[partitioning] val centroidIndex: CentroidIndex.SearchIndex,
+    private[partitioning] val centroidIndex: Index[Int, Array[Double], CentroidItem, Double],
     private[partitioning] val clusterPartitions: Array[Int],
     private[partitioning] val clusterSizes: Array[Long]
 ) extends Model[BalancedPartitionerModel]
@@ -791,7 +791,7 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       model
     }
 
-    private def readIndex(indexPath: Path): CentroidIndex.SearchIndex = {
+    private def readIndex(indexPath: Path): Index[Int, Array[Double], CentroidItem, Double] = {
       val in = indexPath.getFileSystem(sc.hadoopConfiguration).open(indexPath)
       try {
         Index.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)

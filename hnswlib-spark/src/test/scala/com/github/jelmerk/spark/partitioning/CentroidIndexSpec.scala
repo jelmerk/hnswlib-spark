@@ -20,7 +20,7 @@ class CentroidIndexSpec extends AnyWordSpec {
   private val hnsw       = CentroidIndex(centroids, approximate = true)
   private val queries    = (0 until 200).map(_ => Array.fill(8)(random.nextGaussian()))
 
-  private def nearestTwo(index: CentroidIndex.SearchIndex) =
+  private def nearestTwo(index: Index[Int, Array[Double], CentroidItem, Double]) =
     queries.map(q => index.findNearest(q, 2).map(_.item().id))
 
   private val exactNearestTwo = queries.map(q => Routing.sortedClusters(centroids.squaredDistances(q)).take(2).toSeq)
@@ -83,7 +83,9 @@ class CentroidIndexSpec extends AnyWordSpec {
       val serializer = new KryoSerializer(conf).newInstance()
 
       Seq(bruteForce, hnsw).foreach { index =>
-        nearestTwo(serializer.deserialize[CentroidIndex.SearchIndex](serializer.serialize(index))) should be(
+        nearestTwo(
+          serializer.deserialize[Index[Int, Array[Double], CentroidItem, Double]](serializer.serialize(index))
+        ) should be(
           nearestTwo(index)
         )
       }
