@@ -131,9 +131,10 @@ One pass over all N items, with the fine centroids broadcast to the executors:
   - Search an index over the centroids. Up to `centroidIndexThreshold` clusters (default 4,096) it is a brute force
     index, above it an HNSW index (m = 16, efConstruction = 200, ef = 128). Both have the same interface, so the rest
     of the code doesn't depend on which one is used.
-  - The driver builds the index once and broadcasts it as bytes, and the same bytes are saved with the model. Every
-    executor and every later use of the model therefore searches the same index, so items and queries are assigned
-    consistently. Broadcasting bytes doesn't depend on Spark's serializer settings or on `HnswLibKryoRegistrator`.
+  - The driver builds the index once and broadcasts it, and the model saves the same index. Every executor and every
+    later use of the model therefore searches the same index, so items and queries are assigned consistently.
+  - The index serializes itself with both Java serialization and Kryo, so broadcasting it doesn't depend on Spark's
+    serializer settings or on `HnswLibKryoRegistrator`. Executors keep only the deserialized index, not its bytes.
 - Aggregate the following back to the driver:
   - `count[c]`: the exact number of items whose nearest centroid is c.
   - `A[c₁][c₂]`: the number of items whose nearest centroid is c₁ and second nearest is c₂. This matrix is sparse, with

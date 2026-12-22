@@ -1,10 +1,11 @@
 package com.github.jelmerk.spark.partitioning
 
-import java.io.{ByteArrayInputStream, ByteArrayOutputStream, ObjectInput, ObjectOutput}
+import java.io.{InputStream, ObjectInput, ObjectOutput, ObjectOutputStream, OutputStream}
 
 import com.github.jelmerk.hnswlib.scala.{Index, Item, ObjectSerializer}
 import com.github.jelmerk.hnswlib.scala.bruteforce.BruteForceIndex
 import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
+import org.apache.commons.io.input.ClassLoaderObjectInputStream
 
 private[partitioning] final case class CentroidItem(id: Int, vector: Array[Double]) extends Item[Int, Array[Double]] {
   override def dimensions: Int = vector.length
@@ -44,27 +45,55 @@ private[partitioning] object CentroidItemSerializer extends ObjectSerializer[Cen
   }
 }
 
-/** Finds the clusters nearest to a vector by squared euclidean distance, with a brute force or HNSW index over the
-  * cluster centroids.
-  *
-  * @param centroids
-  *   the cluster centroids
-  * @param bytes
-  *   the serialized index, as produced by [[CentroidIndex.build]]
-  */
-private[partitioning] final class CentroidIndex(val centroids: Centroids, val bytes: Array[Byte]) extends Serializable {
+/** Brute force and HNSW indices over the cluster centroids, searched by squared euclidean distance. */
+private[partitioning] object CentroidIndex {
 
-  @transient private lazy val index: CentroidIndex.SearchIndex = CentroidIndex.load(bytes)
+  type SearchIndex = Index[Int, Array[Double], CentroidItem, Double]
 
-  def numClusters: Int = centroids.numClusters
+  private val M              = 16
+  private val Ef             = 128
+  private val EfConstruction = 200
 
-  def approximate: Boolean = bytes.headOption.contains(CentroidIndex.Hnsw)
+  /** Builds an HNSW index when `approximate` is true, and a brute force index otherwise. */
+  def apply(centroids: Centroids, approximate: Boolean): SearchIndex = {
+    val items = (0 until centroids.numClusters).map(c => CentroidItem(c, centroids.centroid(c)))
+
+    if (approximate) {
+      val hnsw = HnswIndex[Int, Array[Double], CentroidItem, Double](
+        centroids.dimensions,
+        SquaredEuclideanDistance,
+        centroids.numClusters,
+        M,
+        Ef,
+        EfConstruction,
+        removeEnabled = false,
+        CentroidIdSerializer,
+        CentroidItemSerializer
+      )
+      hnsw.addAll(items, numThreads = Runtime.getRuntime.availableProcessors())
+      hnsw
+    } else {
+      val bruteForce = BruteForceIndex[Int, Array[Double], CentroidItem, Double](
+        centroids.dimensions,
+        SquaredEuclideanDistance
+      )
+      bruteForce.addAll(items)
+      bruteForce
+    }
+  }
+
+  def centroid(index: SearchIndex, cluster: Int): Array[Double] =
+    index
+      .get(cluster)
+      .map(_.vector)
+      .getOrElse(throw new IllegalArgumentException(s"Cluster $cluster does not exist."))
 
   /** The k nearest clusters to the vector and their squared distances, nearest first. */
-  def nearestClusters(vector: Array[Double], k: Int): (Array[Int], Array[Double]) = {
-    if (vector.length != centroids.dimensions) {
+  def nearestClusters(index: SearchIndex, vector: Array[Double], k: Int): (Array[Int], Array[Double]) = {
+    val dimensions = centroid(index, 0).length
+    if (vector.length != dimensions) {
       throw new IllegalArgumentException(
-        s"Vector has ${vector.length} dimensions but the partitioner was fitted on ${centroids.dimensions} dimensions."
+        s"Vector has ${vector.length} dimensions but the partitioner was fitted on $dimensions dimensions."
       )
     }
     val results = index.findNearest(vector, k).sortBy(_.distance())
@@ -72,68 +101,24 @@ private[partitioning] final class CentroidIndex(val centroids: Centroids, val by
   }
 
   /** The nearest and second nearest cluster. The second nearest is -1 when there is only one cluster. */
-  def nearestTwo(vector: Array[Double]): (Int, Int) = {
-    val (clusters, _) = nearestClusters(vector, 2)
+  def nearestTwo(index: SearchIndex, vector: Array[Double]): (Int, Int) = {
+    val (clusters, _) = nearestClusters(index, vector, 2)
     (clusters(0), if (clusters.length > 1) clusters(1) else -1)
   }
 
-  def nearest(vector: Array[Double]): Int = nearestClusters(vector, 1)._1(0)
-}
+  def nearest(index: SearchIndex, vector: Array[Double]): Int = nearestClusters(index, vector, 1)._1(0)
 
-private[partitioning] object CentroidIndex {
-
-  type SearchIndex = Index[Int, Array[Double], CentroidItem, Double]
-
-  private[partitioning] val BruteForce: Byte = 0
-  private[partitioning] val Hnsw: Byte       = 1
-
-  private val M              = 16
-  private val Ef             = 128
-  private val EfConstruction = 200
-
-  /** Builds an HNSW index when `approximate` is true, and a brute force index otherwise. */
-  def apply(centroids: Centroids, approximate: Boolean): CentroidIndex =
-    new CentroidIndex(centroids, build(centroids, approximate))
-
-  def build(centroids: Centroids, approximate: Boolean): Array[Byte] = {
-    val items = (0 until centroids.numClusters).map(c => CentroidItem(c, centroids.centroid(c)))
-
-    val (kind, index) =
-      if (approximate) {
-        val hnsw = HnswIndex[Int, Array[Double], CentroidItem, Double](
-          centroids.dimensions,
-          SquaredEuclideanDistance,
-          centroids.numClusters,
-          M,
-          Ef,
-          EfConstruction,
-          removeEnabled = false,
-          CentroidIdSerializer,
-          CentroidItemSerializer
-        )
-        hnsw.addAll(items, numThreads = Runtime.getRuntime.availableProcessors())
-        (Hnsw, hnsw: SearchIndex)
-      } else {
-        val bruteForce = BruteForceIndex[Int, Array[Double], CentroidItem, Double](
-          centroids.dimensions,
-          SquaredEuclideanDistance
-        )
-        bruteForce.addAll(items)
-        (BruteForce, bruteForce: SearchIndex)
-      }
-
-    val out = new ByteArrayOutputStream()
-    out.write(kind.toInt)
-    index.save(out)
-    out.toByteArray
+  /** Writes the index to the stream with Java serialization. */
+  def save(index: SearchIndex, out: OutputStream): Unit = {
+    val objectOut = new ObjectOutputStream(out)
+    objectOut.writeObject(index)
+    objectOut.flush()
   }
 
-  private def load(bytes: Array[Byte]): SearchIndex = {
-    val in = new ByteArrayInputStream(bytes)
-    in.read().toByte match {
-      case Hnsw       => HnswIndex.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
-      case BruteForce => BruteForceIndex.loadFromInputStream[Int, Array[Double], CentroidItem, Double](in)
-      case other      => throw new IllegalArgumentException(s"Unknown centroid index kind $other.")
+  /** Reads an index written by [[CentroidIndex.save]], resolving classes with the context class loader. */
+  def load(in: InputStream): SearchIndex =
+    new ClassLoaderObjectInputStream(Thread.currentThread().getContextClassLoader, in).readObject() match {
+      case index: Index[_, _, _, _] => index.asInstanceOf[SearchIndex]
+      case other => throw new IllegalArgumentException(s"Expected a centroid index but found $other.")
     }
-  }
 }

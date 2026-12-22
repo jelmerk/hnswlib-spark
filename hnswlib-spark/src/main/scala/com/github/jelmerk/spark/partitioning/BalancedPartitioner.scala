@@ -6,7 +6,6 @@ import scala.collection.mutable
 import scala.reflect.runtime.universe.TypeTag
 import scala.util.Random
 
-import org.apache.commons.io.IOUtils
 import org.apache.hadoop.fs.Path
 import org.apache.spark.broadcast.Broadcast
 import org.apache.spark.internal.Logging
@@ -560,13 +559,13 @@ class BalancedPartitioner(override val uid: String)
 
   private def countPairs(
       vectors: RDD[Array[Double]],
-      broadcastIndex: Broadcast[CentroidIndex]
+      broadcastIndex: Broadcast[CentroidIndex.SearchIndex]
   ): Array[((Int, Int), Long)] =
     vectors
       .mapPartitions { it =>
         val counts = mutable.HashMap.empty[(Int, Int), Long]
         it.foreach { v =>
-          val pair = broadcastIndex.value.nearestTwo(v)
+          val pair = CentroidIndex.nearestTwo(broadcastIndex.value, v)
           counts.update(pair, counts.getOrElse(pair, 0L) + 1L)
         }
         counts.iterator
@@ -585,7 +584,7 @@ class BalancedPartitioner(override val uid: String)
 class BalancedPartitionerModel private[partitioning] (
     override val uid: String,
     val numPartitions: Int,
-    private[partitioning] val centroidIndex: CentroidIndex,
+    private[partitioning] val centroidIndex: CentroidIndex.SearchIndex,
     private[partitioning] val clusterPartitions: Array[Int],
     private[partitioning] val clusterSizes: Array[Long]
 ) extends Model[BalancedPartitionerModel]
@@ -637,7 +636,16 @@ class BalancedPartitionerModel private[partitioning] (
       val query = if (spherical) Centroids.normalize(vector) else vector
       val index = broadcastIndex.value
       Routing
-        .route(index.nearestClusters(query, _), index.numClusters, partitions, strategy, probe, min, max, epsilon)
+        .route(
+          CentroidIndex.nearestClusters(index, query, _),
+          index.size,
+          partitions,
+          strategy,
+          probe,
+          min,
+          max,
+          epsilon
+        )
         .toSeq
     }
 
@@ -663,7 +671,7 @@ class BalancedPartitionerModel private[partitioning] (
 
     val assign = VectorExtraction.vectorUdf(dataset.schema(getFeaturesCol).dataType, getFeaturesCol) { vector =>
       val item = if (spherical) Centroids.normalize(vector) else vector
-      partitions(broadcastIndex.value.nearest(item))
+      partitions(CentroidIndex.nearest(broadcastIndex.value, item))
     }
 
     dataset.withColumn(getPartitionCol, assign(col(getFeaturesCol)))
@@ -750,14 +758,14 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
           c,
           instance.clusterPartitions(c),
           instance.clusterSizes(c),
-          instance.centroidIndex.centroids.centroid(c)
+          CentroidIndex.centroid(instance.centroidIndex, c)
         )
       }
       clusters.toDS().repartition(1).write.parquet(new Path(path, "data").toString)
 
       val indexOut = fs.create(new Path(path, IndexFile))
       try {
-        indexOut.write(instance.centroidIndex.bytes)
+        CentroidIndex.save(instance.centroidIndex, indexOut)
       } finally {
         indexOut.close()
       }
@@ -782,7 +790,7 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       val model = new BalancedPartitionerModel(
         metadata.uid,
         metadata.numPartitions,
-        new CentroidIndex(Centroids(clusters.map(_.centroid).toSeq), readIndex(new Path(path, IndexFile))),
+        readIndex(new Path(path, IndexFile)),
         clusters.map(_.partition),
         clusters.map(_.size)
       )
@@ -790,10 +798,10 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       model
     }
 
-    private def readIndex(indexPath: Path): Array[Byte] = {
+    private def readIndex(indexPath: Path): CentroidIndex.SearchIndex = {
       val in = indexPath.getFileSystem(sc.hadoopConfiguration).open(indexPath)
       try {
-        IOUtils.toByteArray(in)
+        CentroidIndex.load(in)
       } finally {
         in.close()
       }

@@ -5,6 +5,7 @@ import java.io.File
 import scala.util.Random
 
 import com.github.jelmerk.TestHelpers._
+import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
 import com.github.jelmerk.spark.SharedSparkContext
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
 import org.apache.spark.SparkConf
@@ -80,8 +81,8 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "compute fine clusters in two levels and find nearest clusters with an index" in {
-      indexedModel.centroidIndex.approximate should be(true)
-      indexedModel.centroidIndex.numClusters should be(64 +- 16)
+      indexedModel.centroidIndex shouldBe a[HnswIndex[_, _, _, _]]
+      indexedModel.centroidIndex.size should be(64 +- 16)
       partitionCounts(indexedModel.assignItems(items)).values.max.toDouble should be <= capacity
       routingRecall(indexedModel) should be >= 0.95
     }
@@ -105,11 +106,11 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "save and load a model" in {
-      saveAndLoad(model).centroidIndex.approximate should be(false)
+      saveAndLoad(model).centroidIndex.isInstanceOf[HnswIndex[_, _, _, _]] should be(false)
     }
 
     "save and load a model with a centroid index" in {
-      saveAndLoad(indexedModel).centroidIndex.approximate should be(true)
+      saveAndLoad(indexedModel).centroidIndex shouldBe a[HnswIndex[_, _, _, _]]
     }
 
     "produce partitions an hnsw index can be built and queried with" in {
