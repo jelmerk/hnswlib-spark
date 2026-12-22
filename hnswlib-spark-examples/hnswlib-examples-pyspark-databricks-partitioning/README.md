@@ -58,6 +58,10 @@ Use `--var` to override the defaults. `node_type_id` must be an instance type of
 | `num_queries`        | `1000`                     | number of queries to evaluate with, at most 10,000                          |
 | `probe_settings`     | `fixed:1,...,adaptive:0.2` | probe settings to evaluate, `fixed:<numProbe>` or `adaptive:<probeEpsilon>` |
 
+The cluster uses on-demand instances, because indices live in executor memory and are lost when a spot instance is
+reclaimed. The job cluster sets this with `aws_attributes`. On Azure use `azure_attributes` with
+`availability: ON_DEMAND_AZURE`, and on GCP `gcp_attributes` with `availability: ON_DEMAND_GCP`.
+
 Each index partition holds `num_threads` cores while the index is loaded, so `num_partitions` times `num_threads` must
 fit on the workers, with some cores to spare for running the queries. With the defaults that is 48 of the 64 worker
 cores.
