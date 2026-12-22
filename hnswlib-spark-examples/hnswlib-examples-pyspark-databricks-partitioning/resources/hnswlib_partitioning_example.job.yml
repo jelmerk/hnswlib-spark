@@ -20,6 +20,8 @@ resources:
               availability: ON_DEMAND
             spark_conf:
               spark.executor.extraJavaOptions: --add-modules jdk.incubator.vector
+              spark.serializer: org.apache.spark.serializer.KryoSerializer
+              spark.kryo.registrator: com.github.jelmerk.spark.HnswLibKryoRegistrator
 
       tasks:
         - task_key: download

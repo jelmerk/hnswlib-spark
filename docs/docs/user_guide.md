@@ -324,6 +324,17 @@ spark.authenticate true
 spark.network.crypto.enabled true
 ```
 
+## Using Kryo serialization
+
+When Spark serializes with Kryo, register the hnswlib classes with it by also setting `spark.kryo.registrator`:
+
+```
+spark.serializer org.apache.spark.serializer.KryoSerializer
+spark.kryo.registrator com.github.jelmerk.spark.HnswLibKryoRegistrator
+```
+
+Without the registrator, Kryo cannot serialize the HNSW index that `BalancedPartitioner` builds over many clusters.
+
 ## Saving and loading the model
 
 It is possible to save and load an index.
