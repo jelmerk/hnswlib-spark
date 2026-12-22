@@ -2,6 +2,8 @@ package com.github.jelmerk.spark.partitioning
 
 import scala.util.Random
 
+import com.github.jelmerk.hnswlib.scala.doubleEuclideanDistance
+
 /** k-means on points held in memory, with k-means++ initialisation and Lloyd iterations. */
 private[partitioning] object LocalKMeans {
 
@@ -50,7 +52,7 @@ private[partitioning] object LocalKMeans {
           }
         }
 
-        converged = centroids.indices.forall(c => Centroids.squaredDistance(centroids(c), updated(c)) <= tol * tol)
+        converged = centroids.indices.forall(c => doubleEuclideanDistance(centroids(c), updated(c)) <= tol)
         centroids = updated
         iteration += 1
       }
@@ -60,7 +62,7 @@ private[partitioning] object LocalKMeans {
   private def initialize(points: IndexedSeq[Array[Double]], k: Int, random: Random): IndexedSeq[Array[Double]] = {
     val chosen = new Array[Array[Double]](k)
     chosen(0) = points(random.nextInt(points.length))
-    val minDistances = points.map(p => Centroids.squaredDistance(p, chosen(0))).toArray
+    val minDistances = points.map(p => math.pow(doubleEuclideanDistance(p, chosen(0)), 2)).toArray
     var numChosen    = 1
     while (numChosen < k) {
       val total = minDistances.sum
@@ -79,7 +81,7 @@ private[partitioning] object LocalKMeans {
       chosen(numChosen) = points(next)
       var i = 0
       while (i < points.length) {
-        minDistances(i) = math.min(minDistances(i), Centroids.squaredDistance(points(i), chosen(numChosen)))
+        minDistances(i) = math.min(minDistances(i), math.pow(doubleEuclideanDistance(points(i), chosen(numChosen)), 2))
         i += 1
       }
       numChosen += 1

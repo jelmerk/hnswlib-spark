@@ -3,6 +3,8 @@ package com.github.jelmerk.spark.partitioning
 import scala.collection.mutable
 import scala.util.Random
 
+import com.github.jelmerk.hnswlib.util.VectorUtils
+
 /** Undirected weighted graph of fine clusters.
   *
   * @param nodeWeights
@@ -429,7 +431,7 @@ private[partitioning] object Packing {
           j += 1
         }
       }
-      val norm = math.sqrt(Centroids.dot(next, next))
+      val norm = VectorUtils.magnitude(next)
       if (norm > 0.0) direction = next.map(_ / norm) else converged = true
       iteration += 1
     }

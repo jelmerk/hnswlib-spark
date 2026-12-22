@@ -1,5 +1,7 @@
 package com.github.jelmerk.spark.partitioning
 
+import com.github.jelmerk.hnswlib.util.VectorUtils
+
 /** Dense centroids stored row by row in a single array.
   *
   * @param numClusters
@@ -34,7 +36,7 @@ private[partitioning] final class Centroids(val numClusters: Int, val dimensions
   /** Squared euclidean distance from the vector to every centroid. */
   def squaredDistances(vector: Array[Double]): Array[Double] = {
     checkDimensions(vector)
-    val vectorNorm = Centroids.dot(vector, vector)
+    val vectorNorm = math.pow(VectorUtils.magnitude(vector), 2)
     val distances  = new Array[Double](numClusters)
     var c          = 0
     while (c < numClusters) {
@@ -96,17 +98,6 @@ private[partitioning] object Centroids {
     sum
   }
 
-  def squaredDistance(a: Array[Double], b: Array[Double]): Double = {
-    var sum = 0.0
-    var i   = 0
-    while (i < a.length) {
-      val d = a(i) - b(i)
-      sum += d * d
-      i += 1
-    }
-    sum
-  }
-
   /** Adds `b` to `a`, reusing `a` when it is not empty. */
   def addInPlace(a: Array[Double], b: Array[Double]): Array[Double] =
     if (a.isEmpty) b.clone()
@@ -120,8 +111,7 @@ private[partitioning] object Centroids {
       a
     }
 
-  def normalize(vector: Array[Double]): Array[Double] = {
-    val norm = math.sqrt(dot(vector, vector))
-    if (norm > 0.0) vector.map(_ / norm) else vector
-  }
+  /** The vector scaled to unit length, or the vector itself when it is a zero vector. */
+  def normalize(vector: Array[Double]): Array[Double] =
+    if (VectorUtils.magnitude(vector) > 0.0) VectorUtils.normalize(vector) else vector
 }

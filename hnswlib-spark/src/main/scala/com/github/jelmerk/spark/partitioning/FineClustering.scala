@@ -2,6 +2,7 @@ package com.github.jelmerk.spark.partitioning
 
 import scala.util.Random
 
+import com.github.jelmerk.hnswlib.util.VectorUtils
 import org.apache.spark.ml.clustering.KMeans
 import org.apache.spark.ml.linalg.Vectors
 import org.apache.spark.rdd.RDD
@@ -27,7 +28,7 @@ private[partitioning] object FineClustering {
   )
 
   def fit(sparkSession: SparkSession, sample: RDD[Array[Double]], settings: Settings): Seq[Array[Double]] = {
-    val points = if (settings.spherical) sample.filter(v => Centroids.dot(v, v) > 0.0) else sample
+    val points = if (settings.spherical) sample.filter(v => VectorUtils.magnitude(v) > 0.0) else sample
 
     val centers =
       if (settings.numClusters == 1) Seq(mean(points))

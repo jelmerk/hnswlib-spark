@@ -5,6 +5,7 @@ import java.io.File
 import scala.util.Random
 
 import com.github.jelmerk.TestHelpers._
+import com.github.jelmerk.hnswlib.scala.doubleEuclideanDistance
 import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
 import com.github.jelmerk.spark.SharedSparkContext
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
@@ -156,7 +157,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
     val recalls = routed.map { case (id, partitions) =>
       val query      = vectors(id)
-      val neighbours = vectors.indices.sortBy(i => squaredDistance(vectors(i), query)).take(10)
+      val neighbours = vectors.indices.sortBy(i => doubleEuclideanDistance(vectors(i), query)).take(10)
       neighbours.count(n => partitions.contains(partitionOf(n))).toDouble / neighbours.size
     }
     recalls.sum / recalls.length
@@ -182,7 +183,4 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       )
       loaded
     }
-
-  private def squaredDistance(a: Array[Double], b: Array[Double]): Double =
-    a.indices.map(i => (a(i) - b(i)) * (a(i) - b(i))).sum
 }

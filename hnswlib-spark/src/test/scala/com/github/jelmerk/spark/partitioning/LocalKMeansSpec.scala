@@ -2,6 +2,8 @@ package com.github.jelmerk.spark.partitioning
 
 import scala.util.Random
 
+import com.github.jelmerk.hnswlib.scala.doubleEuclideanDistance
+import com.github.jelmerk.hnswlib.util.VectorUtils
 import org.scalatest.matchers.should.Matchers._
 import org.scalatest.wordspec.AnyWordSpec
 
@@ -21,7 +23,7 @@ class LocalKMeansSpec extends AnyWordSpec {
 
       found should have size 3
       centers.foreach { center =>
-        found.map(Centroids.squaredDistance(_, center)).min should be < 1.0
+        found.map(doubleEuclideanDistance(_, center)).min should be < 1.0
       }
     }
 
@@ -34,7 +36,7 @@ class LocalKMeansSpec extends AnyWordSpec {
     "return unit length centroids when spherical" in {
       val found = LocalKMeans.fit(points.map(Centroids.normalize), 2, 20, 1e-4, spherical = true, new Random(1L))
 
-      found.foreach(c => math.sqrt(Centroids.dot(c, c)) should be(1.0 +- 1e-9))
+      found.foreach(c => VectorUtils.magnitude(c) should be(1.0 +- 1e-9))
     }
   }
 }
