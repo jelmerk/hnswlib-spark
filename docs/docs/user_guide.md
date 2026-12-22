@@ -175,15 +175,38 @@ index item is closer to the query.
 The prediction is obtained by querying all shards through their gRPC APIs for the top k items and selecting the closest 
 k items from the combined result list.
 
-## Pre-partitioning
+## Partitioning by similarity
 
-Querying many shards can be expensive. To optimize, co-locate nearby items in the same index and skip irrelevant shards during querying. 
-Each item is assigned a partition, represented as an integer column in the input dataset (`partition` in the example).
-Each query includes a column with an array of partitions to query (`partitions` in the example).
+By default items are spread over the index partitions by their identifier, so the neighbors of a query can be in any
+partition and every query searches every partition. With many partitions that makes querying expensive.
 
-`BalancedPartitioner` computes both columns. It clusters the items into many small clusters and packs those into
-`numPartitions` partitions of roughly equal size, keeping clusters that border each other in the same partition.
-`assignItems` adds the partition to the items, and `transform` adds the partitions to query to the queries.
+`BalancedPartitioner` instead puts items that are close to each other in the same partition, and tells each query
+which few partitions hold its neighbors. A query then searches only those partitions.
+
+### When to use it
+
+Use it when
+
+- the collection is large enough to need many partitions, for example tens of millions of vectors or more
+- you run many queries against the same index, so searching fewer partitions per query pays off
+- the distance function is `euclidean`, `cosine` or `inner-product`. `inner-product` assumes vectors of unit length
+
+It is not worth it when the index has only a few partitions, because searching all of them is cheap.
+
+Searching fewer partitions misses the neighbors that lie in other partitions, so recall is lower than when every
+partition is searched. How much lower depends on the data and on how many partitions a query searches. See
+[measuring recall](#measuring-recall) to find out for your data.
+
+### How it works
+
+The partitioner clusters a sample of the items into many small clusters with k-means, by default 64 per partition.
+It then packs those clusters into `numPartitions` partitions of at most 5% more or fewer items than the average,
+keeping clusters whose items lie on the boundary between them in the same partition. A query searches the partitions
+that hold the clusters nearest to it.
+
+### Usage
+
+`assignItems` adds the partition of each item, and `transform` adds the partitions to search for each query.
 
 {% tabs example_3 %}
 
@@ -245,19 +268,161 @@ model.transform(partitionerModel.transform(queries))
 
 {% endtabs %}
 
-The partitioner supports the `euclidean`, `cosine` and `inner-product` distance functions. `inner-product` assumes
-vectors of unit length.
+### Choosing how many partitions a query searches
 
-The number of partitions a query searches is controlled on the partitioner model:
+The number of partitions a query searches is set on the partitioner model:
 
 - `probeStrategy='fixed'` searches the `numProbe` nearest partitions.
 - `probeStrategy='adaptive'` (default) searches every partition whose nearest cluster is within `1 + probeEpsilon`
   times the distance to the query's nearest cluster, and at least `minProbe` and at most `maxProbe` partitions.
+  Queries that lie between partitions search more of them, other queries fewer.
 
-To measure how many true neighbors the selected partitions hold, fit a `BruteForceSimilarity` on the partitioned items
-and compare its results with and without `queryPartitionsCol` using `KnnSimilarityEvaluator`.
+These settings can be changed on a fitted model without fitting it again.
 
-You can also compute the partitions yourself. In that case, ensure the partitions are balanced, with roughly equal sizes.
+As an example, this is the share of the 10 nearest neighbors that the searched partitions held for the
+[Deep1B](https://research.yandex.com/blog/benchmarks-for-billion-scale-similarity-search) vectors, with 16 partitions.
+Searching every partition holds all of them.
+
+| setting                        | partitions searched on average | 10 million vectors | 100 million vectors |
+|--------------------------------|--------------------------------|--------------------|---------------------|
+| `fixed`, `numProbe=1`          | 1                              | 76.8%              | 78.3%               |
+| `fixed`, `numProbe=2`          | 2                              | 91.1%              | 91.9%               |
+| `adaptive`, `probeEpsilon=0.1` | 2.0                            | 94.0%              | 95.5%               |
+| `adaptive`, `probeEpsilon=0.2` | 3.4                            | 99.1%              | 99.5%               |
+| `fixed`, `numProbe=8`          | 8                              | 99.8%              | 99.9%               |
+
+The hnsw index finds somewhat fewer neighbors than the searched partitions hold, because a query's neighbors are
+concentrated in few partitions and each search has to find most of them. With 100 million vectors and `ef=200`, the
+index found 96.5% of the neighbors when searching 8 partitions, against 99.1% for an index partitioned by identifier
+that searched all 16. A higher `ef` raises the share the index finds, at the cost of slower searches.
+
+### Measuring recall
+
+To measure how many of the true neighbors the searched partitions hold, build a `BruteForceSimilarity` index on the
+partitioned items, and compare its results with and without `queryPartitionsCol`.
+
+{% tabs example_partitioning_recall %}
+
+{% tab example_partitioning_recall python %}
+```python
+from pyspark_hnsw.evaluation import KnnSimilarityEvaluator
+from pyspark_hnsw.knn import BruteForceSimilarity
+
+bruteforce = BruteForceSimilarity(
+    identifierCol='id',
+    featuresCol='features',
+    distanceFunction='cosine',
+    partitionCol='partition',
+    numPartitions=2,
+    numThreads=2,
+    k=10,
+)
+
+with bruteforce.fit(partitioner_model.assignItems(items)) as model:
+    exact = model.setPredictionCol('exact').transform(queries)
+
+    routed = (
+        model.copy()
+        .setPredictionCol('routed')
+        .setQueryPartitionsCol('partitions')
+        .transform(partitioner_model.transform(exact))
+    )
+
+    evaluator = KnnSimilarityEvaluator(approximateNeighborsCol='routed', exactNeighborsCol='exact')
+
+    print(evaluator.evaluate(routed))
+```
+{% endtab %}
+
+{% tab example_partitioning_recall scala %}
+```scala
+import scala.util.Using
+
+import com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarity
+import com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator
+import org.apache.spark.ml.param.ParamMap
+
+val bruteforce = new BruteForceSimilarity()
+  .setIdentifierCol("id")
+  .setFeaturesCol("features")
+  .setDistanceFunction("cosine")
+  .setPartitionCol("partition")
+  .setNumPartitions(2)
+  .setNumThreads(2)
+  .setK(10)
+
+Using.resource(bruteforce.fit(partitionerModel.assignItems(items))) { model =>
+  val exact = model.setPredictionCol("exact").transform(queries)
+
+  val routed = model
+    .copy(ParamMap.empty)
+    .setPredictionCol("routed")
+    .setQueryPartitionsCol("partitions")
+    .transform(partitionerModel.transform(exact))
+
+  val evaluator = new KnnSimilarityEvaluator()
+    .setApproximateNeighborsCol("routed")
+    .setExactNeighborsCol("exact")
+
+  println(evaluator.evaluate(routed))
+}
+```
+{% endtab %}
+
+{% endtabs %}
+
+Use a sample of the queries, because a brute force index compares each query with every item.
+
+### Tuning
+
+- `numPartitions` must be the same as the `numPartitions` of the index.
+- `balanceTolerance` (default 0.05) sets how much larger or smaller than the average a partition may be.
+- `numFineClusters` (default 64 times `numPartitions`) sets how many small clusters the partitions are built from.
+  More clusters let partitions follow the shape of the data more closely, at the cost of a slower fit.
+- `sampleFraction` sets the fraction of items the clusters are computed on. By default enough items are sampled for
+  about 100 per cluster.
+- `maxRefinementPasses` (default 10) sets how many passes improve the partitions after the clusters are packed.
+  `0` disables them.
+
+With many clusters the partitioner computes them in two levels and finds the nearest clusters with an hnsw index over
+the cluster centers. `twoLevelThreshold` (default 1024) and `centroidIndexThreshold` (default 4096) set from how many
+clusters on these are used. When Spark serializes with Kryo, set the [registrator](#using-kryo-serialization) so the
+hnsw index over the cluster centers can be sent to the executors.
+
+### Saving and loading the partitioner
+
+The partitioner model is saved and loaded like other Spark ML models. Keep it with the index, because queries must be
+routed with the partitioner the index was partitioned with.
+
+{% tabs example_partitioning_save %}
+
+{% tab example_partitioning_save python %}
+```python
+from pyspark_hnsw.partitioning import BalancedPartitionerModel
+
+partitioner_model.write().overwrite().save(path)
+
+partitioner_model = BalancedPartitionerModel.load(path)
+```
+{% endtab %}
+
+{% tab example_partitioning_save scala %}
+```scala
+import com.github.jelmerk.spark.partitioning.BalancedPartitionerModel
+
+partitionerModel.write.overwrite().save(path)
+
+val partitionerModel = BalancedPartitionerModel.load(path)
+```
+{% endtab %}
+
+{% endtabs %}
+
+### Using your own partitions
+
+You can also compute the partitions yourself: set `partitionCol` to an integer column with the partition of each item,
+and `queryPartitionsCol` to an array column with the partitions to search for each query. Make sure the partitions
+are balanced, with roughly equal sizes, because the largest partition determines how much memory an executor needs.
 
 ## Replicating indices
 
@@ -333,7 +498,7 @@ spark.serializer org.apache.spark.serializer.KryoSerializer
 spark.kryo.registrator com.github.jelmerk.spark.HnswLibKryoRegistrator
 ```
 
-Without the registrator, Kryo cannot serialize the HNSW index that `BalancedPartitioner` builds over many clusters.
+Without the registrator, Kryo cannot serialize the hnsw index that `BalancedPartitioner` builds over many clusters.
 
 ## Saving and loading the model
 
