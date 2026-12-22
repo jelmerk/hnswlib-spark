@@ -1,32 +1,13 @@
 package com.github.jelmerk.spark.partitioning
 
-import java.io.{InputStream, ObjectInput, ObjectOutput, OutputStream}
+import java.io.{InputStream, OutputStream}
 
-import com.github.jelmerk.hnswlib.scala.{doubleEuclideanDistance, Index, Item, ObjectSerializer}
+import com.github.jelmerk.hnswlib.scala.{doubleEuclideanDistance, Index, Item}
 import com.github.jelmerk.hnswlib.scala.bruteforce.BruteForceIndex
 import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
 
 private[partitioning] final case class CentroidItem(id: Int, vector: Array[Double]) extends Item[Int, Array[Double]] {
   override def dimensions: Int = vector.length
-}
-
-private[partitioning] object CentroidIdSerializer extends ObjectSerializer[Int] {
-  override def write(item: Int, out: ObjectOutput): Unit = out.writeInt(item)
-  override def read(in: ObjectInput): Int                = in.readInt()
-}
-
-private[partitioning] object CentroidItemSerializer extends ObjectSerializer[CentroidItem] {
-  override def write(item: CentroidItem, out: ObjectOutput): Unit = {
-    out.writeInt(item.id)
-    out.writeInt(item.vector.length)
-    item.vector.foreach(out.writeDouble)
-  }
-
-  override def read(in: ObjectInput): CentroidItem = {
-    val id     = in.readInt()
-    val vector = Array.fill(in.readInt())(in.readDouble())
-    CentroidItem(id, vector)
-  }
 }
 
 /** Brute force and HNSW indices over the cluster centroids, searched by euclidean distance. */
@@ -50,9 +31,7 @@ private[partitioning] object CentroidIndex {
         M,
         Ef,
         EfConstruction,
-        removeEnabled = false,
-        CentroidIdSerializer,
-        CentroidItemSerializer
+        removeEnabled = false
       )
       hnsw.addAll(items, numThreads = Runtime.getRuntime.availableProcessors())
       hnsw
