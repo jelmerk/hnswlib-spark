@@ -10,6 +10,7 @@ def main(spark: SparkSession):
     parser.add_argument("--input", type=str)
     parser.add_argument("--output", type=str)
     parser.add_argument("--num_partitions", type=int)
+    parser.add_argument("--copy_factor", type=float)
     parser.add_argument("--sizes_output", type=str)
     parser.add_argument("--build_times_output", type=str)
     args = parser.parse_args()
@@ -18,6 +19,7 @@ def main(spark: SparkSession):
         featuresCol="features",
         distanceFunction="euclidean",
         numPartitions=args.num_partitions,
+        copyFactor=args.copy_factor,
         seed=1,
     )
 

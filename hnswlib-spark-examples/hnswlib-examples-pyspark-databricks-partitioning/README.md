@@ -54,6 +54,7 @@ Use `--var` to override the defaults. `node_type_id` must be an instance type of
 | `num_workers`     | `8`                        | number of workers                                                           |
 | `num_partitions`  | `16`                       | number of index partitions                                                  |
 | `num_threads`     | `3`                        | cores per index partition                                                   |
+| `copy_factor`     | `1.0`                      | number of items stored, copies included, divided by the number of items     |
 | `num_vectors`     | `10000000`                 | number of Deep1B vectors to index, at most 1,000,000,000                    |
 | `num_queries`     | `1000`                     | number of queries to evaluate with, at most 10,000                          |
 | `ef_values`       | `100,200,400,800`          | values of `ef` to evaluate the hnsw indices with                            |
@@ -96,8 +97,8 @@ For example
     FROM <catalog>.<schema>.metrics
     ORDER BY name, ef, partitions_probed
 
-The `partition_sizes` table shows how balanced the partitions are, and the `build_times` table how long fitting the
-partitioner and building each index took.
+The `partition_sizes` table shows how balanced the partitions are, and how many copies each received, and the
+`build_times` table how long fitting the partitioner and building each index took.
 
 ## Cleaning up
 
