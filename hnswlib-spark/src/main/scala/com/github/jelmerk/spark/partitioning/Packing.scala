@@ -5,39 +5,6 @@ import scala.util.Random
 
 import com.github.jelmerk.hnswlib.util.VectorUtils
 
-/** Undirected weighted graph of fine clusters.
-  *
-  * @param nodeWeights
-  *   number of items in each cluster
-  * @param neighbors
-  *   for each cluster the clusters it shares an edge with
-  * @param edgeWeights
-  *   for each cluster the weights of the edges in `neighbors`
-  */
-private[partitioning] final class ClusterGraph(
-    val nodeWeights: Array[Long],
-    val neighbors: Array[Array[Int]],
-    val edgeWeights: Array[Array[Long]]
-) {
-  def numNodes: Int = nodeWeights.length
-}
-
-private[partitioning] object ClusterGraph {
-
-  /** Builds the graph from directed pair counts. The weight of an edge is the sum of the counts in both directions. */
-  def apply(nodeWeights: Array[Long], pairCounts: Iterable[((Int, Int), Long)]): ClusterGraph = {
-    val adjacency = Array.fill(nodeWeights.length)(mutable.HashMap.empty[Int, Long])
-    pairCounts.foreach { case ((a, b), count) =>
-      if (a != b) {
-        adjacency(a).update(b, adjacency(a).getOrElse(b, 0L) + count)
-        adjacency(b).update(a, adjacency(b).getOrElse(a, 0L) + count)
-      }
-    }
-    val sorted = adjacency.map(_.toArray.sortBy(_._1))
-    new ClusterGraph(nodeWeights, sorted.map(_.map(_._1)), sorted.map(_.map(_._2)))
-  }
-}
-
 /** Packs clusters into balanced partitions while keeping the weight of edges between partitions low. */
 private[partitioning] object Packing {
 
@@ -45,35 +12,18 @@ private[partitioning] object Packing {
 
   def pack(
       centroids: Centroids,
-      graph: ClusterGraph,
+      graph: WeightedGraph,
       numPartitions: Int,
       minLoad: Long,
       capacity: Long,
       maxPasses: Int,
       seed: Long
   ): Array[Int] = {
-    val assignment = bisect(centroids, graph.nodeWeights, numPartitions, seed)
-    rebalance(graph, assignment, numPartitions, minLoad, capacity)
-    refineReldg(graph, assignment, numPartitions, capacity, maxPasses, seed)
-    rebalance(graph, assignment, numPartitions, minLoad, capacity)
-    assignment
-  }
-
-  /** Total weight of the edges between clusters in different partitions. */
-  def edgeCut(graph: ClusterGraph, assignment: Array[Int]): Long = {
-    var cut = 0L
-    var v   = 0
-    while (v < graph.numNodes) {
-      val neighbors = graph.neighbors(v)
-      var i         = 0
-      while (i < neighbors.length) {
-        val u = neighbors(i)
-        if (u > v && assignment(u) != assignment(v)) cut += graph.edgeWeights(v)(i)
-        i += 1
-      }
-      v += 1
-    }
-    cut
+    val packed = bisect(centroids, graph.nodeWeights, numPartitions, seed)
+    rebalance(graph, packed, numPartitions, minLoad, capacity)
+    val refined = Reldg.partition(graph, numPartitions, capacity, maxPasses, seed, Some(packed))
+    rebalance(graph, refined, numPartitions, minLoad, capacity)
+    refined
   }
 
   def maxLoad(partitionLoads: Array[Long]): Long = partitionLoads.foldLeft(0L)(math.max)
@@ -130,7 +80,7 @@ private[partitioning] object Packing {
     * moves that add the least edge cut. A move never takes a partition above the capacity or below the minimum load.
     */
   def rebalance(
-      graph: ClusterGraph,
+      graph: WeightedGraph,
       assignment: Array[Int],
       numPartitions: Int,
       minLoad: Long,
@@ -172,7 +122,7 @@ private[partitioning] object Packing {
     }
   }
 
-  private def bestRebalanceMove(graph: ClusterGraph, assignment: Array[Int], movable: Int => Boolean)(
+  private def bestRebalanceMove(graph: WeightedGraph, assignment: Array[Int], movable: Int => Boolean)(
       targets: (Int, mutable.HashMap[Int, Long]) => Set[Int]
   ): Option[(Int, Int)] = {
     var best       = Option.empty[(Int, Int)]
@@ -182,7 +132,7 @@ private[partitioning] object Packing {
     while (c < graph.numNodes) {
       val weight = graph.nodeWeights(c)
       if (weight > 0 && movable(c)) {
-        val conn    = connections(graph, assignment, c)
+        val conn    = graph.connections(c, assignment)
         val ownConn = conn.getOrElse(assignment(c), 0L)
         targets(c, conn).foreach { target =>
           val gain = conn.getOrElse(target, 0L) - ownConn
@@ -198,81 +148,11 @@ private[partitioning] object Packing {
     best
   }
 
-  /** Restreaming linear deterministic greedy (Nishimura & Ugander 2013). Every pass streams over the clusters in the
-    * same random order into empty partitions. Each cluster goes to the partition that maximises its edge weight to the
-    * clusters in that partition, discounted by how full the partition is. Clusters not yet streamed in a pass count in
-    * the partition the previous pass gave them. The assignment with the lowest edge cut within the capacity is kept.
-    */
-  def refineReldg(
-      graph: ClusterGraph,
-      assignment: Array[Int],
-      numPartitions: Int,
-      capacity: Long,
-      maxPasses: Int,
-      seed: Long
-  ): Unit = {
-    val order     = new Random(seed).shuffle(graph.nodeWeights.indices.toVector)
-    var best      = assignment.clone()
-    var bestCut   = edgeCut(graph, assignment)
-    var pass      = 0
-    var converged = false
-
-    while (pass < maxPasses && !converged) {
-      val previous       = assignment.clone()
-      val partitionLoads = new Array[Long](numPartitions)
-
-      order.foreach { v =>
-        val weight    = graph.nodeWeights(v)
-        val conn      = connections(graph, assignment, v)
-        var target    = -1
-        var bestScore = Double.NegativeInfinity
-        var p         = 0
-        while (p < numPartitions) {
-          if (partitionLoads(p) + weight <= capacity) {
-            val score      = conn.getOrElse(p, 0L) * (1.0 - partitionLoads(p).toDouble / capacity)
-            val comparison = java.lang.Double.compare(score, bestScore)
-            if (comparison > 0 || (comparison == 0 && partitionLoads(p) < partitionLoads(target))) {
-              bestScore = score
-              target = p
-            }
-          }
-          p += 1
-        }
-        if (target < 0) target = argMin(partitionLoads)
-
-        assignment(v) = target
-        partitionLoads(target) += weight
-      }
-
-      val cut = edgeCut(graph, assignment)
-      if (cut < bestCut && maxLoad(partitionLoads) <= capacity) {
-        bestCut = cut
-        best = assignment.clone()
-      }
-      converged = java.util.Arrays.equals(previous, assignment)
-      pass += 1
-    }
-
-    System.arraycopy(best, 0, assignment, 0, assignment.length)
-  }
-
   private def argMax(values: Array[Long]): Int =
     values.indices.foldLeft(0)((best, i) => if (values(i) > values(best)) i else best)
 
   private def argMin(values: Array[Long]): Int =
     values.indices.foldLeft(0)((best, i) => if (values(i) < values(best)) i else best)
-
-  private def connections(graph: ClusterGraph, assignment: Array[Int], v: Int): mutable.HashMap[Int, Long] = {
-    val result    = mutable.HashMap.empty[Int, Long]
-    val neighbors = graph.neighbors(v)
-    var i         = 0
-    while (i < neighbors.length) {
-      val partition = assignment(neighbors(i))
-      result.update(partition, result.getOrElse(partition, 0L) + graph.edgeWeights(v)(i))
-      i += 1
-    }
-    result
-  }
 
   private def project(centroids: Centroids, cluster: Int, direction: Array[Double]): Double = {
     val offset = cluster * centroids.dimensions

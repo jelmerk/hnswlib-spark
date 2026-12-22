@@ -437,7 +437,7 @@ class BalancedPartitioner(override val uid: String)
       val clusterSizes = new Array[Long](centroids.numClusters)
       pairCounts.foreach { case ((first, _), count) => clusterSizes(first) += count }
 
-      val graph    = ClusterGraph(clusterSizes, pairCounts.filter { case ((_, second), _) => second >= 0 })
+      val graph    = WeightedGraph.fromPairs(clusterSizes, pairCounts.filter { case ((_, second), _) => second >= 0 })
       val average  = clusterSizes.sum.toDouble / partitions
       val capacity = math.ceil((1.0 + getBalanceTolerance) * average).toLong
       val minLoad  = math.floor(math.max(0.0, 1.0 - getBalanceTolerance) * average).toLong
@@ -458,7 +458,7 @@ class BalancedPartitioner(override val uid: String)
       logInfo(
         s"Packed ${centroids.numClusters} clusters into $partitions partitions of $minLoad to $capacity items, " +
           s"smallest partition $smallest items, largest partition $largest items, " +
-          s"edge cut ${Packing.edgeCut(graph, clusterPartitions)}."
+          s"edge cut ${graph.edgeCut(clusterPartitions)}."
       )
       if (largest > capacity) {
         logWarning(s"The largest partition has $largest items, which exceeds the capacity of $capacity.")
