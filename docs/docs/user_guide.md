@@ -187,15 +187,24 @@ which few partitions hold its neighbors. A query then searches only those partit
 
 Use it when
 
-- the collection is large enough to need many partitions, for example tens of millions of vectors or more
+- the index has many partitions, a few dozen or more
 - you run many queries against the same index, so searching fewer partitions per query pays off
 - the distance function is `euclidean`, `cosine` or `inner-product`. `inner-product` assumes vectors of unit length
 
-It is not worth it when the index has only a few partitions, because searching all of them is cheap.
+It is not worth it with only a few partitions. In tests on
+[Deep1B](https://research.yandex.com/blog/benchmarks-for-billion-scale-similarity-search) vectors with 16 partitions
+and 10 million vectors, an index partitioned by identifier found more of the true neighbors for the same search effort
+than one partitioned by similarity. With 64 partitions and 100 million vectors it was the other way around:
+partitioning by similarity found nearly as many neighbors with a quarter to half of the search effort (see
+[comparing the search effort](#comparing-the-search-effort)).
 
 Searching fewer partitions misses the neighbors that lie in other partitions, so recall is lower than when every
 partition is searched. How much lower depends on the data and on how many partitions a query searches. See
 [measuring recall](#measuring-recall) to find out for your data.
+
+Building the index also takes longer. On the 100 million Deep1B vectors, fitting the partitioner took 7 to 10 minutes,
+and building the hnsw index on the partitioned vectors took 37% longer than on vectors partitioned by identifier with
+16 partitions, and 67% longer with 64 partitions.
 
 ### How it works
 
@@ -279,22 +288,40 @@ The number of partitions a query searches is set on the partitioner model:
 
 These settings can be changed on a fitted model without fitting it again.
 
-As an example, this is the share of the 10 nearest neighbors that the searched partitions held for the
-[Deep1B](https://research.yandex.com/blog/benchmarks-for-billion-scale-similarity-search) vectors, with 16 partitions.
-Searching every partition holds all of them.
+As an example, this is the share of the 10 nearest neighbors that the searched partitions held for the Deep1B vectors.
+For `adaptive`, the average number of partitions searched is in parentheses. Searching every partition holds all of
+them.
 
-| setting                        | partitions searched on average | 10 million vectors | 100 million vectors |
-|--------------------------------|--------------------------------|--------------------|---------------------|
-| `fixed`, `numProbe=1`          | 1                              | 76.8%              | 78.3%               |
-| `fixed`, `numProbe=2`          | 2                              | 91.1%              | 91.9%               |
-| `adaptive`, `probeEpsilon=0.1` | 2.0                            | 94.0%              | 95.5%               |
-| `adaptive`, `probeEpsilon=0.2` | 3.4                            | 99.1%              | 99.5%               |
-| `fixed`, `numProbe=8`          | 8                              | 99.8%              | 99.9%               |
+| setting                        | 16 partitions, 10 million vectors | 16 partitions, 100 million vectors | 64 partitions, 100 million vectors |
+|--------------------------------|-----------------------------------|------------------------------------|------------------------------------|
+| `fixed`, `numProbe=1`          | 76.8%                             | 78.3%                              | 70.3%                              |
+| `fixed`, `numProbe=2`          | 91.1%                             | 91.9%                              | 86.3%                              |
+| `fixed`, `numProbe=4`          |                                   |                                    | 95.2%                              |
+| `fixed`, `numProbe=8`          | 99.8%                             | 99.9%                              | 98.7%                              |
+| `fixed`, `numProbe=16`         |                                   |                                    | 99.8%                              |
+| `adaptive`, `probeEpsilon=0.1` | 94.0% (2.0)                       | 95.5% (2.0)                        | 92.6% (2.5)                        |
+| `adaptive`, `probeEpsilon=0.2` | 99.1% (3.4)                       | 99.5% (3.4)                        | 98.0% (4.4)                        |
 
-The hnsw index finds somewhat fewer neighbors than the searched partitions hold, because a query's neighbors are
-concentrated in few partitions and each search has to find most of them. With 100 million vectors and `ef=200`, the
-index found 96.5% of the neighbors when searching 8 partitions, against 99.1% for an index partitioned by identifier
-that searched all 16. A higher `ef` raises the share the index finds, at the cost of slower searches.
+The hnsw index finds fewer neighbors than the searched partitions hold, because a query's neighbors are concentrated in
+few partitions and each search has to find most of them. A higher `ef` closes most of that gap. With 16 partitions
+and 10 million vectors, the index found within half a point of what the searched partitions held at `ef=400`. With 64
+partitions and 100 million vectors, `ef=800` still found a few tenths of a point more than `ef=400`. Use a higher `ef`
+than you would for an index partitioned by identifier, for example 400 to 800.
+
+### Comparing the search effort
+
+The work of a search grows with the number of partitions it searches times `ef`. On the 100 million Deep1B vectors with
+64 partitions:
+
+| index                         | setting                                    | partitions × `ef` | neighbors found |
+|-------------------------------|--------------------------------------------|-------------------|-----------------|
+| partitioned by identifier     | all partitions, `ef=200`                   | 12,800            | 99.6%           |
+| partitioned by similarity     | `fixed`, `numProbe=16`, `ef=400`           | 6,400             | 99.0%           |
+| partitioned by similarity     | `fixed`, `numProbe=8`, `ef=800`            | 6,400             | 98.3%           |
+| partitioned by similarity     | `adaptive`, `probeEpsilon=0.2`, `ef=800`   | about 3,500       | 97.6%           |
+
+With 16 partitions and 10 million vectors there was no such saving: for the same partitions × `ef`, the index
+partitioned by identifier found more neighbors.
 
 ### Measuring recall
 
