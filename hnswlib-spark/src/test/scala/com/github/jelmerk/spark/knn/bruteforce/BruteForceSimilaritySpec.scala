@@ -333,6 +333,7 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
         summaries should have size bruteforce.getNumPartitions.toLong
         summaries.map(_.size).sum should be(items.size)
+        all(summaries.map(_.ramBytesUsed)) should be > 0L
       }
     }
   }
