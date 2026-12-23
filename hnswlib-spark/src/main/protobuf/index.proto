@@ -81,4 +81,6 @@ message SummaryRequest {
 message SummaryResponse {
   int32 size = 1;
   int64 ram_bytes_used = 2;
+  int64 num_searches = 3;
+  int64 search_nanos = 4;
 }

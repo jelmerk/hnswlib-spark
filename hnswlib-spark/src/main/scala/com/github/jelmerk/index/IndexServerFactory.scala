@@ -2,6 +2,7 @@ package com.github.jelmerk.index
 
 import java.net.InetSocketAddress
 import java.util.concurrent.{Executor, LinkedBlockingQueue, ThreadPoolExecutor, TimeUnit}
+import java.util.concurrent.atomic.LongAdder
 
 import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
@@ -33,6 +34,9 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
 
   private val indexDimensions = index.headOption.map(_.dimensions)
 
+  private val numSearches = new LongAdder()
+  private val searchNanos = new LongAdder()
+
   override def search(responseObserver: StreamObserver[SearchResponse]): StreamObserver[SearchRequest] = {
     new StreamObserver[SearchRequest] {
       private var failed = false
@@ -51,8 +55,11 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
                 .asRuntimeException()
             )
           case None =>
+            val started = System.nanoTime()
             val vector  = vectorCodec.decode(request.getVector)
             val nearest = index.findNearest(vector, request.k)
+            searchNanos.add(System.nanoTime() - started)
+            numSearches.increment()
 
             val results = nearest.map { searchResult =>
               val id       = idCodec.encode(searchResult.item.id)
@@ -107,7 +114,7 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
   }
 
   override def summary(request: SummaryRequest): Future[SummaryResponse] =
-    Future.successful(SummaryResponse(index.size, index.ramBytesUsed))
+    Future.successful(SummaryResponse(index.size, index.ramBytesUsed, numSearches.sum(), searchNanos.sum()))
 }
 
 class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](

@@ -133,7 +133,14 @@ Each task starts a gRPC service for querying the index and registers itself with
 The fit method completes when all partitions are registered, but the tasks continue running in the background.
 
 `partitionSummaries()` on the model returns a DataFrame with a row for each partition: the number of items in it
-(`size`), the approximate heap memory its index uses in bytes (`ramBytesUsed`), and the hosts serving it.
+(`size`), the approximate heap memory its index uses in bytes (`ramBytesUsed`), the number of searches its replicas
+answered since the model was created (`numSearches`), the time they spent on them in milliseconds (`searchMillis`),
+and the hosts serving its replicas. `numSearches` and `searchMillis` add up all replicas of the partition.
+
+Queries finish when the busiest replica has answered its searches. Each batch of queries goes to a random replica of
+every partition, so `searchMillis` divided by the number of hosts is the load on each replica of a partition. The
+partition with the highest load per replica compared to the average shows how much query throughput uneven load costs,
+and which partitions are hot.
 
 ## Querying
 

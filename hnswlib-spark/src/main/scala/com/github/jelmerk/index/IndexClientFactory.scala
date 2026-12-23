@@ -21,7 +21,14 @@ import io.grpc.stub.StreamObserver
 import org.apache.spark.sql.Row
 import org.apache.spark.sql.catalyst.expressions.GenericRow
 
-final case class PartitionSummary(partition: Int, size: Int, ramBytesUsed: Long, hosts: Seq[String])
+final case class PartitionSummary(
+    partition: Int,
+    size: Int,
+    ramBytesUsed: Long,
+    numSearches: Long,
+    searchMillis: Long,
+    hosts: Seq[String]
+)
 
 class IndexClient[TId, TVector, TDistance](
     indexAddresses: Map[PartitionAndReplica, InetSocketAddress],
@@ -137,16 +144,22 @@ class IndexClient[TId, TVector, TDistance](
   }
 
   def partitionSummaries(): Seq[PartitionSummary] = {
-    val futures = partitionClients.zipWithIndex.flatMap { case (clients, partition) =>
-      clients.headOption.map { client =>
-        val request = SummaryRequest()
-        client.summary(request).map { resp =>
+    val futures = partitionClients.zipWithIndex.collect {
+      case (clients, partition) if clients.nonEmpty =>
+        Future.sequence(clients.map(_.summary(SummaryRequest()))).map { responses =>
           val hosts = indexAddresses.toList.collect {
             case (PartitionAndReplica(id, _), addr) if partition == id => s"${addr.getHostName}:${addr.getPort}"
           }
-          PartitionSummary(partition, resp.size, resp.ramBytesUsed, hosts)
+          val primary = responses.headOption.getOrElse(SummaryResponse())
+          PartitionSummary(
+            partition,
+            primary.size,
+            primary.ramBytesUsed,
+            responses.map(_.numSearches).sum,
+            TimeUnit.NANOSECONDS.toMillis(responses.map(_.searchNanos).sum),
+            hosts
+          )
         }
-      }
     }
     Await.result(Future.sequence(futures), Duration.Inf)
   }

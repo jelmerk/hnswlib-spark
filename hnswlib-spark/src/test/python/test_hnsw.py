@@ -52,6 +52,9 @@ def test_hnsw_partition_summaries(spark: SparkSession, hnsw: HnswSimilarity) -> 
         assert isinstance(df, DataFrame)
         assert [row.size for row in df.collect()] == [3]
         assert all(row.ramBytesUsed > 0 for row in df.collect())
+
+        model.transform(items).collect()
+        assert [row.numSearches for row in model.partitionSummaries().collect()] == [3]
     finally:
         model.close()
 
