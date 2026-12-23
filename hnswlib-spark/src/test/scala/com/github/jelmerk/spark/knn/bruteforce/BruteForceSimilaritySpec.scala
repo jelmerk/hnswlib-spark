@@ -353,6 +353,19 @@ class BruteForceSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         all(summaries.map(_.numSearches)) should be(items.size.toLong)
       }
     }
+
+    "add up the searches of all replicas of a partition" in {
+      val items = (1 to 20).map(id => InputRow(id.toLong, Vectors.dense(id.toDouble, 1.0)))
+
+      withResource(bruteforce.copy(ParamMap.empty).setNumPartitions(1).setNumReplicas(1).fit(items.toDF())) { model =>
+        model.transform(spark.sparkContext.parallelize(items, 10).toDF()).collect()
+
+        val summaries = model.partitionSummaries().as[PartitionSummary].collect()
+
+        summaries.map(_.hosts.size).toSeq should be(Seq(2))
+        summaries.map(_.numSearches).toSeq should be(Seq(items.size.toLong))
+      }
+    }
   }
 
 }
