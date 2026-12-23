@@ -222,6 +222,7 @@ class _BalancedPartitionerParams(
             centroidIndexThreshold=4096,
             maxIter=20,
             tol=1e-4,
+            seed=42,
         )
 
     def getNumPartitions(self) -> int:

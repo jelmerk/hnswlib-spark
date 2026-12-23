@@ -5,10 +5,11 @@ import scala.util.Random
 /** Restreaming linear deterministic greedy graph partitioning (Nishimura & Ugander 2013).
   *
   * Every pass streams over the nodes in the same random order into empty partitions. Each node goes to the partition
-  * that maximises the weight of its edges to the nodes in that partition, discounted by how full the partition is, and
-  * never to a partition it would push over the capacity. Nodes not yet streamed in a pass count in the partition the
-  * previous pass gave them. Without an initial assignment the first pass is plain linear deterministic greedy
-  * partitioning, in which those nodes count in no partition.
+  * that maximises the weight of its edges to the nodes in that partition, discounted by how full the partition is,
+  * among the partitions it would not push over the capacity. When every partition would go over, it goes to the least
+  * loaded one. Nodes not yet streamed in a pass count in the partition the previous pass gave them. Without an initial
+  * assignment the first pass is plain linear deterministic greedy partitioning, in which those nodes count in no
+  * partition.
   */
 private[spark] object Reldg {
 

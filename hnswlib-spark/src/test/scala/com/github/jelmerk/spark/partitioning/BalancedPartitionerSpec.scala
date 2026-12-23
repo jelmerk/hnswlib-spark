@@ -216,6 +216,19 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "keep only fine clusters that items were assigned to" in {
+      Seq(model, indexedModel).foreach(_.clusterSizes.forall(_ > 0) should be(true))
+    }
+
+    "fail on vectors with a different number of dimensions when fitting" in {
+      val mixed = items
+        .select("features")
+        .union(spark.sparkContext.parallelize(Seq(Tuple1(Vectors.dense(1.0, 2.0)))).toDF("features"))
+      rootCause(intercept[Exception](partitioner.fit(mixed))).getMessage should be(
+        "Features column features has a vector of 2 dimensions, expected 16."
+      )
+    }
+
     "fail when minProbe exceeds maxProbe" in {
       val exception =
         intercept[IllegalArgumentException](model.copy(ParamMap.empty).setMinProbe(3).setMaxProbe(2).transform(items))

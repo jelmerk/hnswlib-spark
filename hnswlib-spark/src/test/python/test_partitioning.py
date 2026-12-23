@@ -57,6 +57,10 @@ def test_assign_items_uses_params_set_on_the_model(spark: SparkSession) -> None:
     assert "shard" in assigned.columns
 
 
+def test_default_seed_is_fixed() -> None:
+    assert BalancedPartitioner().getSeed() == 42
+
+
 def test_partitions_can_be_used_by_hnsw(spark: SparkSession) -> None:
     df = items(spark)
     model = partitioner().fit(df)

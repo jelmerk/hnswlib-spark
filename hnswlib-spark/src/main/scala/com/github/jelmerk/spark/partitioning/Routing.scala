@@ -93,11 +93,8 @@ private[partitioning] object Routing {
       var done      = false
       while (i < clusters.length && !done) {
         val partition = clusterPartitions(clusters(i))
-        if (!selected.contains(partition)) {
-          val withinThreshold = distances(i) <= threshold
-          if (strategy == "fixed" || selected.size < minProbe || withinThreshold) selected += partition
-          else done = true
-        }
+        if (strategy == "adaptive" && selected.size >= minProbe && distances(i) > threshold) done = true
+        else selected += partition
         done = done || selected.size >= limit
         i += 1
       }

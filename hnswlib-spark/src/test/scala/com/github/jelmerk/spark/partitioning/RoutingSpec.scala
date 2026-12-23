@@ -100,6 +100,12 @@ class RoutingSpec extends AnyWordSpec {
       )
     }
 
+    "decide when the farther clusters beyond epsilon belong to a selected partition" in {
+      Routing
+        .select(Array(0, 1, 2), Array(1.0, 1.5, 1.6), complete = false, Array(0, 0, 0), "adaptive", 4, 1, 8, 0.1)
+        .map(_.toSeq) should be(Some(Seq(0)))
+    }
+
     "decide when the farther clusters are beyond epsilon" in {
       Routing
         .select(Array(0, 1, 2), Array(1.0, 1.1, 1.2), complete = false, clusterPartitions, "adaptive", 4, 1, 8, 0.15)

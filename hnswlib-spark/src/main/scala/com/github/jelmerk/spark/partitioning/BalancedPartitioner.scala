@@ -266,7 +266,8 @@ private[partitioning] trait BalancedPartitionerParams
     twoLevelThreshold      -> 1024,
     centroidIndexThreshold -> 4096,
     maxIter                -> 20,
-    tol                    -> 1e-4
+    tol                    -> 1e-4,
+    seed                   -> 42L
   )
 }
 
@@ -403,16 +404,22 @@ class BalancedPartitioner(override val uid: String)
     val extract      = VectorExtraction.extractor(dataset.schema(getFeaturesCol).dataType, getFeaturesCol)
     val column       = getFeaturesCol
 
-    val vectors: RDD[Array[Double]] = dataset.select(col(column)).rdd.map { row =>
+    def toVector(row: Row): Array[Double] = {
       if (row.isNullAt(0)) throw new IllegalArgumentException(s"Features column $column is null.")
-      val vector = extract(row.get(0))
+      extract(row.get(0))
+    }
+
+    val features   = dataset.select(col(column))
+    val dimensions = features.take(1).headOption.map(toVector(_).length).getOrElse {
+      throw new IllegalArgumentException("Cannot fit a partitioner on an empty dataset.")
+    }
+
+    val vectors: RDD[Array[Double]] = features.rdd.map { row =>
+      val vector = VectorExtraction.requireDimensions(toVector(row), dimensions, column)
       if (spherical) Centroids.normalize(vector) else vector
     }
 
     val numItems = dataset.count()
-    if (numItems == 0) {
-      throw new IllegalArgumentException("Cannot fit a partitioner on an empty dataset.")
-    }
 
     val partitions        = getNumPartitions
     val requestedClusters = if (isSet(numFineClusters)) getNumFineClusters else 64 * partitions
@@ -444,30 +451,39 @@ class BalancedPartitioner(override val uid: String)
         getTol,
         getTwoLevelThreshold
       )
-      val initial   = FineClustering.fit(dataset.sparkSession, sample, settings)
-      val centroids = Centroids(splitOversized(sample, initial, sampleSize, partitions, spherical))
-      if (centroids.numClusters < partitions) {
+      val initial    = FineClustering.fit(dataset.sparkSession, sample, settings)
+      val candidates = Centroids(splitOversized(sample, initial, sampleSize, partitions, spherical))
+
+      logInfo(s"Assigning $numItems items to ${candidates.numClusters} fine clusters.")
+      val candidateIndex = buildIndex(candidates)
+      val broadcastIndex = sparkContext.broadcast(candidateIndex)
+      val candidatePairs =
+        try countPairs(vectors, broadcastIndex)
+        finally broadcastIndex.destroy()
+
+      val candidateSizes = new Array[Long](candidates.numClusters)
+      candidatePairs.foreach { case ((first, _), count) => candidateSizes(first) += count }
+
+      val kept = candidateSizes.indices.filter(candidateSizes(_) > 0).toArray
+      if (kept.length < partitions) {
         throw new IllegalArgumentException(
-          s"Found only ${centroids.numClusters} fine clusters, fewer than the $partitions partitions. " +
+          s"Found only ${kept.length} fine clusters, fewer than the $partitions partitions. " +
             "Use fewer partitions or a larger sample."
         )
       }
 
-      val approximate = centroids.numClusters > getCentroidIndexThreshold
-      logInfo(
-        s"Building ${if (approximate) "an HNSW" else "a brute force"} index over ${centroids.numClusters} " +
-          "fine cluster centroids."
-      )
-      val centroidIndex = CentroidIndex(centroids, approximate)
-
-      logInfo(s"Assigning $numItems items to ${centroids.numClusters} fine clusters.")
-      val broadcastIndex = sparkContext.broadcast(centroidIndex)
-      val pairCounts     =
-        try countPairs(vectors, broadcastIndex, centroids.dimensions, column)
-        finally broadcastIndex.destroy()
-
-      val clusterSizes = new Array[Long](centroids.numClusters)
-      pairCounts.foreach { case ((first, _), count) => clusterSizes(first) += count }
+      val (centroids, centroidIndex, clusterSizes, pairCounts) =
+        if (kept.length == candidates.numClusters) (candidates, candidateIndex, candidateSizes, candidatePairs)
+        else {
+          logInfo(s"Dropping ${candidates.numClusters - kept.length} fine clusters without items.")
+          val renumbered = Array.fill(candidates.numClusters)(-1)
+          kept.indices.foreach(i => renumbered(kept(i)) = i)
+          val keptCentroids = Centroids(kept.map(candidates.centroid).toSeq)
+          val keptPairs     = candidatePairs.map { case ((first, second), count) =>
+            ((renumbered(first), if (second >= 0) renumbered(second) else -1), count)
+          }
+          (keptCentroids, buildIndex(keptCentroids), kept.map(candidateSizes), keptPairs)
+        }
 
       val graph    = WeightedGraph.fromPairs(clusterSizes, pairCounts.filter { case ((_, second), _) => second >= 0 })
       val average  = clusterSizes.sum.toDouble / partitions
@@ -516,6 +532,15 @@ class BalancedPartitioner(override val uid: String)
     addColumn(schema, getQueryPartitionsCol, ArrayType(IntegerType, containsNull = false))
 
   override def copy(extra: ParamMap): BalancedPartitioner = defaultCopy(extra)
+
+  private def buildIndex(centroids: Centroids): Index[Int, Array[Double], CentroidItem, Double] = {
+    val approximate = centroids.numClusters > getCentroidIndexThreshold
+    logInfo(
+      s"Building ${if (approximate) "an HNSW" else "a brute force"} index over ${centroids.numClusters} " +
+        "fine cluster centroids."
+    )
+    CentroidIndex(centroids, approximate)
+  }
 
   private def splitOversized(
       sample: RDD[Array[Double]],
@@ -576,16 +601,13 @@ class BalancedPartitioner(override val uid: String)
 
   private def countPairs(
       vectors: RDD[Array[Double]],
-      broadcastIndex: Broadcast[Index[Int, Array[Double], CentroidItem, Double]],
-      dimensions: Int,
-      column: String
+      broadcastIndex: Broadcast[Index[Int, Array[Double], CentroidItem, Double]]
   ): Array[((Int, Int), Long)] =
     vectors
       .mapPartitions { it =>
         val counts = mutable.HashMap.empty[(Int, Int), Long]
         it.foreach { v =>
-          val vector = VectorExtraction.requireDimensions(v, dimensions, column)
-          val pair   = broadcastIndex.value.findNearest(vector, 2).map(_.item().id) match {
+          val pair = broadcastIndex.value.findNearest(v, 2).map(_.item().id) match {
             case Seq(first, second) => (first, second)
             case Seq(first)         => (first, -1)
             case _                  => throw new IllegalStateException("The centroid index is empty.")
