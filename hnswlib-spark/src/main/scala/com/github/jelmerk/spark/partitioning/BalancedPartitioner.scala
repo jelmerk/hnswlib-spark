@@ -437,7 +437,7 @@ class BalancedPartitioner(override val uid: String)
       val centroids = Centroids(splitOversized(sample, initial, sampleSize, partitions, spherical))
       if (centroids.numClusters < partitions) {
         throw new IllegalArgumentException(
-          s"Found only ${centroids.numClusters} distinct fine clusters, fewer than the $partitions partitions. " +
+          s"Found only ${centroids.numClusters} fine clusters, fewer than the $partitions partitions. " +
             "Use fewer partitions or a larger sample."
         )
       }
@@ -460,7 +460,7 @@ class BalancedPartitioner(override val uid: String)
       val graph    = WeightedGraph.fromPairs(clusterSizes, pairCounts.filter { case ((_, second), _) => second >= 0 })
       val average  = clusterSizes.sum.toDouble / partitions
       val capacity = math.ceil((1.0 + getBalanceTolerance) * average).toLong
-      val minLoad  = math.floor(math.max(0.0, 1.0 - getBalanceTolerance) * average).toLong
+      val minLoad  = math.max(1L, math.floor((1.0 - getBalanceTolerance) * average).toLong)
 
       val clusterPartitions = Packing.pack(
         centroids,
@@ -487,17 +487,21 @@ class BalancedPartitioner(override val uid: String)
         logWarning(s"The smallest partition has $smallest items, which is below the minimum of $minLoad.")
       }
 
-      val model = new BalancedPartitionerModel(uid, partitions, centroidIndex, clusterPartitions, clusterSizes)
+      val model = new BalancedPartitionerModel(
+        uid,
+        partitions,
+        new SharedCentroidIndex(centroidIndex),
+        clusterPartitions,
+        clusterSizes
+      )
       copyValues(model).setParent(this)
     } finally {
       sample.unpersist()
     }
   }
 
-  override def transformSchema(schema: StructType): StructType = {
-    validateFeatures(schema)
-    schema
-  }
+  override def transformSchema(schema: StructType): StructType =
+    addColumn(schema, getQueryPartitionsCol, ArrayType(IntegerType, containsNull = false))
 
   override def copy(extra: ParamMap): BalancedPartitioner = defaultCopy(extra)
 
@@ -589,7 +593,7 @@ class BalancedPartitioner(override val uid: String)
 class BalancedPartitionerModel private[partitioning] (
     override val uid: String,
     val numPartitions: Int,
-    private[partitioning] val centroidIndex: Index[Int, Array[Double], CentroidItem, Double],
+    private[partitioning] val sharedIndex: SharedCentroidIndex,
     private[partitioning] val clusterPartitions: Array[Int],
     private[partitioning] val clusterSizes: Array[Long]
 ) extends Model[BalancedPartitionerModel]
@@ -620,7 +624,7 @@ class BalancedPartitionerModel private[partitioning] (
   /** @group setParam */
   def setProbeEpsilon(value: Double): this.type = set(probeEpsilon, value)
 
-  @transient private lazy val broadcastIndex = SparkSession.active.sparkContext.broadcast(centroidIndex)
+  private[partitioning] def centroidIndex: Index[Int, Array[Double], CentroidItem, Double] = sharedIndex.index
 
   /** Adds a column with the partitions to search for each query.
     *
@@ -631,11 +635,11 @@ class BalancedPartitionerModel private[partitioning] (
     */
   override def transform(dataset: Dataset[_]): DataFrame = {
     transformSchema(dataset.schema, logging = true)
-    if (getMinProbe > getMaxProbe) {
+    if (getProbeStrategy == "adaptive" && getMinProbe > getMaxProbe) {
       throw new IllegalArgumentException(s"minProbe ($getMinProbe) must not exceed maxProbe ($getMaxProbe).")
     }
 
-    val index             = broadcastIndex
+    val index             = sharedIndex.broadcast
     val partitions        = clusterPartitions
     val reachable         = partitions.distinct.length
     val spherical         = isSpherical
@@ -680,7 +684,7 @@ class BalancedPartitionerModel private[partitioning] (
   def assignItems(dataset: Dataset[_]): DataFrame = {
     addColumn(dataset.schema, getPartitionCol, IntegerType)
 
-    val index      = broadcastIndex
+    val index      = sharedIndex.broadcast
     val partitions = clusterPartitions
     val spherical  = isSpherical
 
@@ -710,7 +714,7 @@ class BalancedPartitionerModel private[partitioning] (
   }
 
   override def copy(extra: ParamMap): BalancedPartitionerModel = {
-    val copied = new BalancedPartitionerModel(uid, numPartitions, centroidIndex, clusterPartitions, clusterSizes)
+    val copied = new BalancedPartitionerModel(uid, numPartitions, sharedIndex, clusterPartitions, clusterSizes)
     copyValues(copied, extra).setParent(parent)
   }
 
@@ -719,6 +723,11 @@ class BalancedPartitionerModel private[partitioning] (
   private[partitioning] def setParamFromJson(name: String, json: String): Unit = {
     val param = getParam(name).asInstanceOf[Param[Any]]
     set(param, param.jsonDecode(json))
+  }
+
+  private[partitioning] def setDefaultFromJson(name: String, json: String): Unit = {
+    val param = getParam(name).asInstanceOf[Param[Any]]
+    setDefault(param, param.jsonDecode(json))
   }
 
   private def isSpherical: Boolean = getDistanceFunction != "euclidean"
@@ -737,12 +746,15 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       sparkVersion: String,
       uid: String,
       numPartitions: Int,
-      paramMap: Map[String, String]
+      paramMap: Map[String, String],
+      defaultParamMap: Map[String, String]
   )
 
   private val IndexFile = "centroid-index"
 
   override def read: MLReader[BalancedPartitionerModel] = new BalancedPartitionerModelReader
+
+  private def encode(param: Param[_], value: Any): String = param.asInstanceOf[Param[Any]].jsonEncode(value)
 
   private[partitioning] class BalancedPartitionerModelWriter(instance: BalancedPartitionerModel) extends MLWriter {
 
@@ -753,10 +765,8 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
         sparkVersion = sc.version,
         uid = instance.uid,
         numPartitions = instance.numPartitions,
-        paramMap = instance.params
-          .filter(instance.isSet)
-          .map(param => param.name -> param.asInstanceOf[Param[Any]].jsonEncode(instance.getOrDefault(param)))
-          .toMap
+        paramMap = instance.params.filter(instance.isSet).map(p => p.name -> encode(p, instance.getOrDefault(p))).toMap,
+        defaultParamMap = instance.params.flatMap(p => instance.getDefault(p).map(v => p.name -> encode(p, v))).toMap
       )
 
       val metadataPath = new Path(path, "metadata")
@@ -809,10 +819,11 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       val model = new BalancedPartitionerModel(
         metadata.uid,
         metadata.numPartitions,
-        readIndex(new Path(path, IndexFile)),
+        new SharedCentroidIndex(readIndex(new Path(path, IndexFile))),
         clusters.map(_.partition),
         clusters.map(_.size)
       )
+      metadata.defaultParamMap.foreach { case (name, json) => model.setDefaultFromJson(name, json) }
       metadata.paramMap.foreach { case (name, json) => model.setParamFromJson(name, json) }
       model
     }

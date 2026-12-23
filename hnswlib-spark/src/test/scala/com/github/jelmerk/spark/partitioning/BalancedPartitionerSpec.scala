@@ -151,7 +151,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     "fail when the items form fewer distinct clusters than partitions" in {
       val duplicates = Seq.fill(100)(Tuple1(Vectors.dense(1.0, 2.0))).toDF("features")
       val exception  = intercept[IllegalArgumentException](partitioner.fit(duplicates))
-      exception.getMessage should startWith("Found only 1 distinct fine clusters")
+      exception.getMessage should startWith("Found only 1 fine clusters")
     }
 
     "fail when every vector is zero with cosine distance" in {
@@ -160,6 +160,31 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
         partitioner.copy(ParamMap.empty).setDistanceFunction("cosine").fit(zeros)
       )
       exception.getMessage should be("Every sampled vector is zero, which has no direction to cluster on.")
+    }
+
+    "accept minProbe above maxProbe with the fixed strategy" in {
+      model
+        .copy(ParamMap.empty)
+        .setProbeStrategy("fixed")
+        .setMinProbe(3)
+        .setMaxProbe(2)
+        .transform(items)
+        .count() should be(
+        numItems.toLong
+      )
+    }
+
+    "add the query partitions column to the schema before fitting" in {
+      partitioner.transformSchema(items.schema).fieldNames should contain("partitions")
+    }
+
+    "share one broadcast of the centroid index between copies of a model" in {
+      model.copy(ParamMap.empty).sharedIndex should be theSameInstanceAs model.sharedIndex
+    }
+
+    "restore the defaults a model was saved with" in {
+      val loaded = saveAndLoad(model)
+      loaded.params.foreach(param => loaded.getDefault(param) should be(model.getDefault(param)))
     }
 
     "fail when minProbe exceeds maxProbe" in {

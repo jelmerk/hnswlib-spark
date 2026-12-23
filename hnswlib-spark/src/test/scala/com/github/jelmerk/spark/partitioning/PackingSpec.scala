@@ -24,6 +24,10 @@ class PackingSpec extends AnyWordSpec {
       assignment.distinct.sorted.toSeq should be(Seq(0, 1, 2, 3))
     }
 
+    "give every partition a cluster when one cluster outweighs the rest" in {
+      Packing.bisect(line(4), Array(100L, 1L, 1L, 1L), 4, seed = 1L).distinct.sorted.toSeq should be(Seq(0, 1, 2, 3))
+    }
+
     "support a number of partitions that is not a power of two" in {
       val assignment = Packing.bisect(line(9), Array.fill(9)(1L), 3, seed = 1L)
 
@@ -51,6 +55,15 @@ class PackingSpec extends AnyWordSpec {
       val loads = Packing.loads(graph.nodeWeights, assignment, 2)
       loads.min should be >= 70L
       loads.max should be <= 90L
+    }
+
+    "shrink an overloaded partition when a fuller one cannot shrink" in {
+      val graph      = WeightedGraph.fromPairs(Array(60L, 60L, 107L, 5L, 98L, 98L), Map.empty[(Int, Int), Long])
+      val assignment = Array(0, 0, 1, 1, 2, 3)
+
+      Packing.rebalance(graph, assignment, numPartitions = 4, minLoad = 95L, capacity = 110L)
+
+      Packing.loads(graph.nodeWeights, assignment, 4)(1) should be(107L)
     }
 
     "fill underloaded partitions when an overloaded partition cannot shrink" in {
