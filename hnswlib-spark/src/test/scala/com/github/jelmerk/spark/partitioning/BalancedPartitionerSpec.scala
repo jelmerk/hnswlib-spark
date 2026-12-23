@@ -119,18 +119,19 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "produce partitions an hnsw index can be built and queried with" in {
-      val hnsw = new HnswSimilarity()
+      val twoPartitions = partitioner.copy(ParamMap.empty).setNumPartitions(2).fit(items)
+      val hnsw          = new HnswSimilarity()
         .setIdentifierCol("id")
         .setFeaturesCol("features")
         .setDistanceFunction("euclidean")
-        .setNumPartitions(numPartitions)
+        .setNumPartitions(2)
         .setNumThreads(1)
         .setK(5)
         .setPartitionCol("partition")
         .setQueryPartitionsCol("partitions")
 
-      withResource(hnsw.fit(model.assignItems(items))) { index =>
-        val results = index.transform(model.transform(items.where(col("id") < 10)))
+      withResource(hnsw.fit(twoPartitions.assignItems(items))) { index =>
+        val results = index.transform(twoPartitions.transform(items.where(col("id") < 10)))
 
         results.where(functions.size(col("prediction")) =!= 5).count() should be(0L)
       }
