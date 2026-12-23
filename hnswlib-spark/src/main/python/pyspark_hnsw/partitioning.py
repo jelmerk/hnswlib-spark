@@ -311,6 +311,20 @@ class BalancedPartitionerModel(
         self._transfer_params_to_java()
         return self._call_java("partitionSizes")
 
+    def close(self) -> None:
+        """
+        Releases the broadcast of the centroid index shared by this model and its copies. Using any of them afterwards
+        broadcasts the index again.
+        """
+        assert self._java_obj is not None
+        self._java_obj.close()
+
+    def __enter__(self) -> "BalancedPartitionerModel":
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self.close()
+
     def setFeaturesCol(self, value: str) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`featuresCol`.

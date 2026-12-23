@@ -26,6 +26,11 @@ private[partitioning] final class SharedCentroidIndex(val index: Index[Int, Arra
       broadcast
     }
   }
+
+  def close(): Unit = synchronized {
+    current.foreach { case (context, broadcast) => if (!context.isStopped) broadcast.destroy() }
+    current = None
+  }
 }
 
 /** Builds brute force and HNSW indices over the cluster centroids, searched by euclidean distance. */

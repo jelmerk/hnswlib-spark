@@ -284,7 +284,8 @@ The number of partitions a query searches is set on the partitioner model:
 - `probeStrategy='fixed'` searches the `numProbe` nearest partitions.
 - `probeStrategy='adaptive'` (default) searches every partition whose nearest cluster is within `1 + probeEpsilon`
   times the distance to the query's nearest cluster, and at least `minProbe` and at most `maxProbe` partitions.
-  Queries that lie between partitions search more of them, other queries fewer.
+  Queries that lie between partitions search more of them, other queries fewer. A query that lies exactly on a
+  cluster center searches only `minProbe` partitions.
 
 These settings can be changed on a fitted model without fitting it again.
 
@@ -417,6 +418,9 @@ the cluster centers. `twoLevelThreshold` (default 1024) and `centroidIndexThresh
 clusters on these are used. Above `centroidIndexThreshold` the `seed` no longer makes the assignment reproducible,
 because it does not control how the hnsw index is built. When Spark serializes with Kryo, set the [registrator](#using-kryo-serialization) so the
 hnsw index over the cluster centers can be sent to the executors.
+
+The partitioner model broadcasts its cluster centers to the executors. Call `close()` on it to release them when you
+are done routing.
 
 ### Saving and loading the partitioner
 

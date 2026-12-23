@@ -248,6 +248,19 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       )
     }
 
+    "produce the schema it declares" in {
+      val fitted = partitioner.fit(items)
+      fitted.transform(items).schema should be(fitted.transformSchema(items.schema))
+      fitted.assignItems(items).schema("partition").nullable should be(false)
+    }
+
+    "broadcast the centroid index again after it is closed" in {
+      val fitted = partitioner.fit(items)
+      fitted.transform(items).count() should be(numItems.toLong)
+      fitted.close()
+      fitted.transform(items).count() should be(numItems.toLong)
+    }
+
     "fail when minProbe exceeds maxProbe" in {
       val exception =
         intercept[IllegalArgumentException](model.copy(ParamMap.empty).setMinProbe(3).setMaxProbe(2).transform(items))

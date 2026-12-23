@@ -57,6 +57,12 @@ def test_assign_items_uses_params_set_on_the_model(spark: SparkSession) -> None:
     assert "shard" in assigned.columns
 
 
+def test_model_can_be_closed(spark: SparkSession) -> None:
+    df = items(spark)
+    with partitioner().fit(df) as model:
+        assert model.transform(df).count() == 400
+
+
 def test_default_seed_is_fixed() -> None:
     assert BalancedPartitioner().getSeed() == 42
 

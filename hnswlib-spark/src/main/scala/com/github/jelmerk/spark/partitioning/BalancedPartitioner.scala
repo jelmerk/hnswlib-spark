@@ -105,7 +105,8 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
   /** @group getParam */
   final def getMaxProbe: Int = $(maxProbe)
 
-  /** Param for the relative distance within which the `adaptive` strategy searches additional partitions. Default: 0.1
+  /** Param for the relative distance within which the `adaptive` strategy searches additional partitions. A query that
+    * lies exactly on a cluster centroid searches only `minProbe` partitions. Default: 0.1
     *
     * @group param
     */
@@ -640,7 +641,8 @@ class BalancedPartitionerModel private[partitioning] (
     private[partitioning] val clusterSizes: Array[Long]
 ) extends Model[BalancedPartitionerModel]
     with BalancedPartitionerModelParams
-    with MLWritable {
+    with MLWritable
+    with AutoCloseable {
 
   /** @group setParam */
   def setFeaturesCol(value: String): this.type = set(featuresCol, value)
@@ -715,7 +717,7 @@ class BalancedPartitionerModel private[partitioning] (
         .toSeq
     }
 
-    dataset.withColumn(getQueryPartitionsCol, route(col(getFeaturesCol)))
+    dataset.withColumn(getQueryPartitionsCol, route.asNonNullable()(col(getFeaturesCol)))
   }
 
   override def transformSchema(schema: StructType): StructType =
@@ -745,7 +747,7 @@ class BalancedPartitionerModel private[partitioning] (
         .getOrElse(throw new IllegalStateException("The centroid index is empty."))
     }
 
-    dataset.withColumn(getPartitionCol, assign(col(getFeaturesCol)))
+    dataset.withColumn(getPartitionCol, assign.asNonNullable()(col(getFeaturesCol)))
   }
 
   /** Returns the number of items and fine clusters in each partition, as counted when the partitioner was fitted. */
@@ -765,6 +767,11 @@ class BalancedPartitionerModel private[partitioning] (
     val copied = new BalancedPartitionerModel(uid, numPartitions, sharedIndex, clusterPartitions, clusterSizes)
     copyValues(copied, extra).setParent(parent)
   }
+
+  /** Releases the broadcast of the centroid index shared by this model and its copies. Using any of them afterwards
+    * broadcasts the index again.
+    */
+  override def close(): Unit = sharedIndex.close()
 
   override def write: MLWriter = new BalancedPartitionerModel.BalancedPartitionerModelWriter(this)
 
