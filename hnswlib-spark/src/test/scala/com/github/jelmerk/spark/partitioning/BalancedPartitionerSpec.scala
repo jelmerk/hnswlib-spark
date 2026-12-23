@@ -73,10 +73,12 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "report the number of items in each partition" in {
-      val counts = partitionCounts(model.assignItems(items))
-      val sizes  = model.partitionSizes().select("partition", "numItems").as[(Int, Long)].collect().toMap
+      Seq(model, indexedModel).foreach { fitted =>
+        val counts = partitionCounts(fitted.assignItems(items))
+        val sizes  = fitted.partitionSizes().select("partition", "numItems").as[(Int, Long)].collect().toMap
 
-      sizes should be(counts)
+        sizes should be(counts)
+      }
     }
 
     "route queries to the partitions that hold their nearest neighbours" in {
@@ -154,6 +156,23 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       val duplicates = spark.sparkContext.parallelize(Seq.fill(100)(Tuple1(Vectors.dense(1.0, 2.0)))).toDF("features")
       val exception  = intercept[IllegalArgumentException](partitioner.fit(duplicates))
       exception.getMessage should startWith("Found only 1 fine clusters")
+    }
+
+    "report the number of items in each partition after dropping fine clusters without items" in {
+      val random     = new Random(7L)
+      val points     = Seq.fill(40)(Vectors.dense(Array.fill(4)(random.nextGaussian() * 10.0)))
+      val duplicates = spark.sparkContext.parallelize(points.flatMap(Seq.fill(25)(_)).map(Tuple1(_))).toDF("features")
+      val fitted     = partitioner
+        .copy(ParamMap.empty)
+        .setNumFineClusters(64)
+        .setTwoLevelThreshold(16)
+        .setCentroidIndexThreshold(16)
+        .fit(duplicates)
+
+      fitted.centroidIndex.size should be < 64
+      val counts = partitionCounts(fitted.assignItems(duplicates))
+      val sizes  = fitted.partitionSizes().select("partition", "numItems").as[(Int, Long)].collect().toMap
+      sizes.filter { case (_, size) => size > 0 } should be(counts)
     }
 
     "fail when every vector is zero with cosine distance" in {

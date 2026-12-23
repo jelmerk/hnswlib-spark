@@ -8,7 +8,6 @@ import scala.util.Random
 
 import com.github.jelmerk.hnswlib.scala.Index
 import org.apache.hadoop.fs.Path
-import org.apache.spark.broadcast.Broadcast
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.{Estimator, Model}
 import org.apache.spark.ml.linalg.SQLDataTypes.VectorType
@@ -399,10 +398,9 @@ class BalancedPartitioner(override val uid: String)
       throw new IllegalArgumentException("numPartitions must be set.")
     }
 
-    val sparkContext = dataset.sparkSession.sparkContext
-    val spherical    = getDistanceFunction != "euclidean"
-    val extract      = VectorExtraction.extractor(dataset.schema(getFeaturesCol).dataType, getFeaturesCol)
-    val column       = getFeaturesCol
+    val spherical = getDistanceFunction != "euclidean"
+    val extract   = VectorExtraction.extractor(dataset.schema(getFeaturesCol).dataType, getFeaturesCol)
+    val column    = getFeaturesCol
 
     def toVector(row: Row): Array[Double] = {
       if (row.isNullAt(0)) throw new IllegalArgumentException(s"Features column $column is null.")
@@ -456,13 +454,8 @@ class BalancedPartitioner(override val uid: String)
 
       logInfo(s"Assigning $numItems items to ${candidates.numClusters} fine clusters.")
       val candidateIndex = buildIndex(candidates)
-      val broadcastIndex = sparkContext.broadcast(candidateIndex)
-      val candidatePairs =
-        try countPairs(vectors, broadcastIndex)
-        finally broadcastIndex.destroy()
-
-      val candidateSizes = new Array[Long](candidates.numClusters)
-      candidatePairs.foreach { case ((first, _), count) => candidateSizes(first) += count }
+      val candidatePairs = countPairs(vectors, candidateIndex)
+      val candidateSizes = sizes(candidatePairs, candidates.numClusters)
 
       val kept = candidateSizes.indices.filter(candidateSizes(_) > 0).toArray
       if (kept.length < partitions) {
@@ -472,18 +465,18 @@ class BalancedPartitioner(override val uid: String)
         )
       }
 
-      val (centroids, centroidIndex, clusterSizes, pairCounts) =
-        if (kept.length == candidates.numClusters) (candidates, candidateIndex, candidateSizes, candidatePairs)
+      val (centroids, centroidIndex, pairCounts) =
+        if (kept.length == candidates.numClusters) (candidates, candidateIndex, candidatePairs)
         else {
-          logInfo(s"Dropping ${candidates.numClusters - kept.length} fine clusters without items.")
-          val renumbered = Array.fill(candidates.numClusters)(-1)
-          kept.indices.foreach(i => renumbered(kept(i)) = i)
+          logInfo(
+            s"Dropping ${candidates.numClusters - kept.length} fine clusters without items and assigning " +
+              s"$numItems items to the remaining ${kept.length}."
+          )
           val keptCentroids = Centroids(kept.map(candidates.centroid).toSeq)
-          val keptPairs     = candidatePairs.map { case ((first, second), count) =>
-            ((renumbered(first), if (second >= 0) renumbered(second) else -1), count)
-          }
-          (keptCentroids, buildIndex(keptCentroids), kept.map(candidateSizes), keptPairs)
+          val keptIndex     = buildIndex(keptCentroids)
+          (keptCentroids, keptIndex, countPairs(vectors, keptIndex))
         }
+      val clusterSizes = sizes(pairCounts, centroids.numClusters)
 
       val graph    = WeightedGraph.fromPairs(clusterSizes, pairCounts.filter { case ((_, second), _) => second >= 0 })
       val average  = clusterSizes.sum.toDouble / partitions
@@ -601,23 +594,35 @@ class BalancedPartitioner(override val uid: String)
 
   private def countPairs(
       vectors: RDD[Array[Double]],
-      broadcastIndex: Broadcast[Index[Int, Array[Double], CentroidItem, Double]]
-  ): Array[((Int, Int), Long)] =
-    vectors
-      .mapPartitions { it =>
-        val counts = mutable.HashMap.empty[(Int, Int), Long]
-        it.foreach { v =>
-          val pair = broadcastIndex.value.findNearest(v, 2).map(_.item().id) match {
-            case Seq(first, second) => (first, second)
-            case Seq(first)         => (first, -1)
-            case _                  => throw new IllegalStateException("The centroid index is empty.")
+      index: Index[Int, Array[Double], CentroidItem, Double]
+  ): Array[((Int, Int), Long)] = {
+    val broadcastIndex = vectors.sparkContext.broadcast(index)
+    try {
+      vectors
+        .mapPartitions { it =>
+          val counts = mutable.HashMap.empty[(Int, Int), Long]
+          it.foreach { v =>
+            val pair = broadcastIndex.value.findNearest(v, 2).map(_.item().id) match {
+              case Seq(first, second) => (first, second)
+              case Seq(first)         => (first, -1)
+              case _                  => throw new IllegalStateException("The centroid index is empty.")
+            }
+            counts.update(pair, counts.getOrElse(pair, 0L) + 1L)
           }
-          counts.update(pair, counts.getOrElse(pair, 0L) + 1L)
+          counts.iterator
         }
-        counts.iterator
-      }
-      .reduceByKey(_ + _)
-      .collect()
+        .reduceByKey(_ + _)
+        .collect()
+    } finally {
+      broadcastIndex.destroy()
+    }
+  }
+
+  private def sizes(pairCounts: Array[((Int, Int), Long)], numClusters: Int): Array[Long] = {
+    val result = new Array[Long](numClusters)
+    pairCounts.foreach { case ((first, _), count) => result(first) += count }
+    result
+  }
 }
 
 /** Model produced by [[BalancedPartitioner]].
@@ -689,12 +694,16 @@ class BalancedPartitionerModel private[partitioning] (
     val route        = VectorExtraction.vectorUdf(featuresType, getFeaturesCol, sharedIndex.dimensions) { vector =>
       val query   = if (spherical) Centroids.normalize(vector) else vector
       val centers = index.value
+
+      def nearest(searched: Index[Int, Array[Double], CentroidItem, Double], k: Int) = {
+        val results = searched.findNearest(query, k)
+        (results.map(_.item().id).toArray, results.map(_.distance()).toArray)
+      }
+
       Routing
         .route(
-          k => {
-            val results = centers.findNearest(query, k)
-            (results.map(_.item().id).toArray, results.map(_.distance()).toArray)
-          },
+          k => nearest(centers, k),
+          () => nearest(CentroidIndex.exact(centers), centers.size),
           centers.size,
           partitions,
           strategy,

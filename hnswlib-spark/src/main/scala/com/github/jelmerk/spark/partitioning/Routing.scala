@@ -14,7 +14,9 @@ private[partitioning] object Routing {
     * decide the selection.
     *
     * @param nearestClusters
-    *   returns the k nearest clusters and their distances, nearest first
+    *   returns up to k nearest clusters and their distances, nearest first. May miss clusters
+    * @param allClusters
+    *   returns every cluster and its distance, nearest first
     * @param numClusters
     *   the total number of clusters
     * @return
@@ -22,6 +24,7 @@ private[partitioning] object Routing {
     */
   def route(
       nearestClusters: Int => (Array[Int], Array[Double]),
+      allClusters: () => (Array[Int], Array[Double]),
       numClusters: Int,
       clusterPartitions: Array[Int],
       strategy: String,
@@ -30,14 +33,12 @@ private[partitioning] object Routing {
       maxProbe: Int,
       epsilon: Double
   ): Array[Int] = {
-    var k      = math.min(numClusters, InitialCandidates)
-    var result = Option.empty[Array[Int]]
-    while (result.isEmpty) {
-      val (clusters, distances) = nearestClusters(k)
-      result = select(
+    def attempt(found: (Array[Int], Array[Double])): Option[Array[Int]] = {
+      val (clusters, distances) = found
+      select(
         clusters,
         distances,
-        complete = k >= numClusters,
+        complete = clusters.length >= numClusters,
         clusterPartitions,
         strategy,
         numProbe,
@@ -45,9 +46,15 @@ private[partitioning] object Routing {
         maxProbe,
         epsilon
       )
-      k = math.min(numClusters, k * CandidateGrowth)
     }
-    result.getOrElse(Array.emptyIntArray)
+
+    var k      = math.min(numClusters, InitialCandidates)
+    var result = attempt(nearestClusters(k))
+    while (result.isEmpty && k < numClusters) {
+      k = math.min(numClusters, k * CandidateGrowth)
+      result = attempt(nearestClusters(k))
+    }
+    result.orElse(attempt(allClusters())).getOrElse(Array.emptyIntArray)
   }
 
   /** Selects partitions from clusters ordered from nearest to farthest.

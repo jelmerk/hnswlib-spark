@@ -60,4 +60,12 @@ private[partitioning] object CentroidIndex {
       bruteForce
     }
   }
+
+  /** Returns a view of the index that searches every centroid. */
+  def exact(index: Index[Int, Array[Double], CentroidItem, Double]): Index[Int, Array[Double], CentroidItem, Double] =
+    index match {
+      case hnsw: HnswIndex[Int @unchecked, Array[Double] @unchecked, CentroidItem @unchecked, Double @unchecked] =>
+        hnsw.asExactIndex
+      case other => other
+    }
 }

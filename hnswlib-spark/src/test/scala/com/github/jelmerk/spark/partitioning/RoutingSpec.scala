@@ -21,6 +21,7 @@ class RoutingSpec extends AnyWordSpec {
     Routing
       .route(
         _ => (sorted, sorted.map(distances(_))),
+        () => (sorted, sorted.map(distances(_))),
         distances.length,
         clusterPartitions,
         strategy,
@@ -68,6 +69,7 @@ class RoutingSpec extends AnyWordSpec {
           requested += k
           (Array.range(0, k), Array.tabulate(k)(_.toDouble))
         },
+        () => fail("searched every cluster"),
         numClusters,
         partitions,
         "fixed",
@@ -79,6 +81,25 @@ class RoutingSpec extends AnyWordSpec {
 
       selected.toSeq should be(Seq(0, 1))
       requested.toSeq should be(Seq(64, 200))
+    }
+
+    "search every cluster when the nearest clusters miss some" in {
+      val sorted = distances.indices.sortBy(distances(_)).toArray
+      val missed = sorted.filterNot(_ == 3)
+
+      Routing
+        .route(
+          _ => (missed, missed.map(distances(_))),
+          () => (sorted, sorted.map(distances(_))),
+          distances.length,
+          clusterPartitions,
+          "fixed",
+          numProbe = 4,
+          minProbe = 1,
+          maxProbe = 8,
+          epsilon = 0.1
+        )
+        .toSeq should be(Seq(0, 1, 2, 3))
     }
   }
 
