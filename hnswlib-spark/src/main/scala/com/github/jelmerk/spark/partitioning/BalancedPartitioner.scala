@@ -228,22 +228,6 @@ private[partitioning] trait BalancedPartitionerParams
   /** @group getParam */
   final def getMaxRefinementPasses: Int = $(maxRefinementPasses)
 
-  /** Param for the number of items stored, copies included, divided by the number of items. Items near the boundary of
-    * their partition are also stored in a neighboring partition, so a query searching fewer partitions finds more of
-    * its neighbors. 1.0 stores no copies. Default: 1.0
-    *
-    * @group param
-    */
-  final val copyFactor = new DoubleParam(
-    this,
-    "copyFactor",
-    "number of items stored, copies included, divided by the number of items",
-    ParamValidators.gtEq(1.0)
-  )
-
-  /** @group getParam */
-  final def getCopyFactor: Double = $(copyFactor)
-
   /** Param for the number of fine clusters above which they are computed in two levels: a coarse clustering into about
     * the square root of the number of fine clusters, then a clustering within each coarse cluster. Default: 1024
     *
@@ -278,7 +262,6 @@ private[partitioning] trait BalancedPartitionerParams
     balanceTolerance       -> 0.05,
     splitFactor            -> 8,
     maxRefinementPasses    -> 10,
-    copyFactor             -> 1.0,
     twoLevelThreshold      -> 1024,
     centroidIndexThreshold -> 4096,
     maxIter                -> 20,
@@ -374,9 +357,6 @@ class BalancedPartitioner(override val uid: String)
   /** @group setParam */
   def setMaxRefinementPasses(value: Int): this.type = set(maxRefinementPasses, value)
 
-  /** @group setParam */
-  def setCopyFactor(value: Double): this.type = set(copyFactor, value)
-
   /** @group expertSetParam */
   def setTwoLevelThreshold(value: Int): this.type = set(twoLevelThreshold, value)
 
@@ -453,6 +433,7 @@ class BalancedPartitioner(override val uid: String)
       logInfo(s"Assigning $numItems items to ${centroids.numClusters} fine clusters.")
       val broadcastIndex = sparkContext.broadcast(centroidIndex)
       val pairCounts     = countPairs(vectors, broadcastIndex)
+      broadcastIndex.destroy()
 
       val clusterSizes = new Array[Long](centroids.numClusters)
       pairCounts.foreach { case ((first, _), count) => clusterSizes(first) += count }
@@ -487,46 +468,7 @@ class BalancedPartitioner(override val uid: String)
         logWarning(s"The smallest partition has $smallest items, which is below the minimum of $minLoad.")
       }
 
-      val copies =
-        if (getCopyFactor > 1.0) {
-          val capacityWithCopies   = math.ceil((1.0 + getBalanceTolerance) * average * getCopyFactor).toLong
-          val partitionsOfClusters = clusterPartitions
-          val index                = broadcastIndex
-          logInfo("Counting the items near partition boundaries that could be copied.")
-          val candidates = vectors
-            .mapPartitions { it =>
-              val counts = mutable.HashMap.empty[(Int, Int), Long]
-              it.foreach { v =>
-                Copies.candidate(index.value, partitionsOfClusters, v)._2.foreach { case (partition, ratio) =>
-                  Copies.bin(ratio).foreach { bin =>
-                    val key = (partition, bin)
-                    counts.update(key, counts.getOrElse(key, 0L) + 1L)
-                  }
-                }
-              }
-              counts.iterator
-            }
-            .reduceByKey(_ + _)
-            .collect()
-            .toSeq
-            .map { case ((partition, bin), count) => (Option((partition, Copies.binEdge(bin))), count.toDouble) }
-          val plan = Copies.plan(candidates, loads, clusterSizes.sum, getCopyFactor, capacityWithCopies)
-          logInfo(
-            s"Copying ${plan.numCopies.sum} items near partition boundaries into neighboring partitions of at most " +
-              s"$capacityWithCopies items."
-          )
-          plan
-        } else Copies.Plan(Array.fill(partitions)(0.0), new Array[Long](partitions))
-      broadcastIndex.destroy()
-
-      val model = new BalancedPartitionerModel(
-        uid,
-        partitions,
-        centroidIndex,
-        clusterPartitions,
-        clusterSizes,
-        copies
-      )
+      val model = new BalancedPartitionerModel(uid, partitions, centroidIndex, clusterPartitions, clusterSizes)
       copyValues(model).setParent(this)
     } finally {
       sample.unpersist()
@@ -630,8 +572,7 @@ class BalancedPartitionerModel private[partitioning] (
     val numPartitions: Int,
     private[partitioning] val centroidIndex: Index[Int, Array[Double], CentroidItem, Double],
     private[partitioning] val clusterPartitions: Array[Int],
-    private[partitioning] val clusterSizes: Array[Long],
-    private[partitioning] val copies: Copies.Plan
+    private[partitioning] val clusterSizes: Array[Long]
 ) extends Model[BalancedPartitionerModel]
     with BalancedPartitionerModelParams
     with MLWritable {
@@ -703,8 +644,7 @@ class BalancedPartitionerModel private[partitioning] (
   override def transformSchema(schema: StructType): StructType =
     addColumn(schema, getQueryPartitionsCol, ArrayType(IntegerType, containsNull = false))
 
-  /** Adds a column with the partition of each item. An item that is also copied into a neighboring partition appears
-    * once for each partition it is stored in.
+  /** Adds a column with the partition of each item.
     *
     * @param dataset
     *   the items
@@ -717,48 +657,34 @@ class BalancedPartitionerModel private[partitioning] (
     val broadcastIndex = dataset.sparkSession.sparkContext.broadcast(centroidIndex)
     val partitions     = clusterPartitions
     val spherical      = isSpherical
-    val thresholds     = copies.thresholds
-    val copiesItems    = thresholds.exists(_ > 0.0)
 
     val assign = VectorExtraction.vectorUdf(dataset.schema(getFeaturesCol).dataType, getFeaturesCol) { vector =>
       val item = if (spherical) Centroids.normalize(vector) else vector
-      if (copiesItems) {
-        Copies.candidate(broadcastIndex.value, partitions, item) match {
-          case (own, Some((other, ratio))) if ratio <= thresholds(other) => Seq(own, other)
-          case (own, _)                                                  => Seq(own)
-        }
-      } else {
-        broadcastIndex.value
-          .findNearest(item, 1)
-          .map(result => partitions(result.item().id))
-          .headOption
-          .toSeq
-      }
+      broadcastIndex.value
+        .findNearest(item, 1)
+        .map(result => partitions(result.item().id))
+        .headOption
+        .getOrElse(throw new IllegalStateException("The centroid index is empty."))
     }
 
-    dataset.withColumn(getPartitionCol, explode(assign(col(getFeaturesCol))))
+    dataset.withColumn(getPartitionCol, assign(col(getFeaturesCol)))
   }
 
-  /** Returns for each partition the number of items whose nearest cluster is in it, the number of fine clusters and the
-    * number of copies of items from other partitions it receives, as counted when the partitioner was fitted.
-    */
+  /** Returns the number of items and fine clusters in each partition, as counted when the partitioner was fitted. */
   def partitionSizes(): DataFrame = {
     val numItems    = Packing.loads(clusterSizes, clusterPartitions, numPartitions)
     val numClusters = Packing.loads(Array.fill(clusterPartitions.length)(1L), clusterPartitions, numPartitions)
-    val rows        =
-      (0 until numPartitions).map(p => Row(p, numItems(p), numClusters(p).toInt, copies.numCopies(p)))
-    val schema = new StructType()
+    val rows        = (0 until numPartitions).map(p => Row(p, numItems(p), numClusters(p).toInt))
+    val schema      = new StructType()
       .add("partition", IntegerType, nullable = false)
       .add("numItems", LongType, nullable = false)
       .add("numClusters", IntegerType, nullable = false)
-      .add("numCopies", LongType, nullable = false)
     val spark = SparkSession.active
     spark.createDataFrame(spark.sparkContext.parallelize(rows, 1), schema)
   }
 
   override def copy(extra: ParamMap): BalancedPartitionerModel = {
-    val copied =
-      new BalancedPartitionerModel(uid, numPartitions, centroidIndex, clusterPartitions, clusterSizes, copies)
+    val copied = new BalancedPartitionerModel(uid, numPartitions, centroidIndex, clusterPartitions, clusterSizes)
     copyValues(copied, extra).setParent(parent)
   }
 
@@ -785,8 +711,6 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
       sparkVersion: String,
       uid: String,
       numPartitions: Int,
-      copyThresholds: Seq[Double],
-      numCopies: Seq[Long],
       paramMap: Map[String, String]
   )
 
@@ -803,8 +727,6 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
         sparkVersion = sc.version,
         uid = instance.uid,
         numPartitions = instance.numPartitions,
-        copyThresholds = instance.copies.thresholds.toSeq,
-        numCopies = instance.copies.numCopies.toSeq,
         paramMap = instance.params
           .filter(instance.isSet)
           .map(param => param.name -> param.asInstanceOf[Param[Any]].jsonEncode(instance.getOrDefault(param)))
@@ -863,8 +785,7 @@ object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
         metadata.numPartitions,
         readIndex(new Path(path, IndexFile)),
         clusters.map(_.partition),
-        clusters.map(_.size),
-        Copies.Plan(metadata.copyThresholds.toArray, metadata.numCopies.toArray)
+        clusters.map(_.size)
       )
       metadata.paramMap.foreach { case (name, json) => model.setParamFromJson(name, json) }
       model

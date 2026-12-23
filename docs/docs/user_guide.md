@@ -323,30 +323,6 @@ The work of a search grows with the number of partitions it searches times `ef`.
 With 16 partitions and 10 million vectors there was no such saving: for the same partitions × `ef`, the index
 partitioned by identifier found more neighbors.
 
-### Copying items near partition boundaries
-
-An item close to the boundary of its partition often has neighbors in the partition next to it, which a query that
-searches only one of the two misses. `copyFactor` stores such items in that neighboring partition as well. With
-`copyFactor=1.2`, 20% of the items are stored a second time.
-
-The partitioner copies the items whose nearest cluster in another partition is closest relative to their own cluster,
-and never makes a partition larger than `1 + balanceTolerance` times the average size times `copyFactor`.
-`assignItems` then returns a row for every partition an item is stored in. The index merges the results of several
-partitions, so an item that is found twice appears once in the results.
-
-On 200 thousand Deep1B vectors with 16 partitions, copies raised the share of the 10 nearest neighbors in the searched
-partitions as follows:
-
-| `copyFactor` | 1 partition searched | 2 partitions searched | 4 partitions searched |
-|--------------|----------------------|-----------------------|-----------------------|
-| 1.0          | 69.8%                | 87.1%                 | 96.3%                 |
-| 1.1          | 72.3%                | 88.6%                 | 96.8%                 |
-| 1.2          | 74.6%                | 89.8%                 | 97.4%                 |
-| 1.3          | 76.0%                | 90.8%                 | 97.8%                 |
-
-Copies help most when queries search only one or two partitions. They make the index larger by `copyFactor`, and fitting
-the partitioner takes one more pass over the items.
-
 ### Measuring recall
 
 To measure how many of the true neighbors the searched partitions hold, build a `BruteForceSimilarity` index on the
@@ -434,10 +410,6 @@ Use a sample of the queries, because a brute force index compares each query wit
   about 100 per cluster.
 - `maxRefinementPasses` (default 10) sets how many passes improve the partitions after the clusters are packed.
   `0` disables them.
-- `copyFactor` (default 1.0) sets how many items are stored, copies included, relative to the number of items. See
-  [copying items near partition boundaries](#copying-items-near-partition-boundaries).
-
-`partitionSizes()` on the partitioner model returns the number of items, fine clusters and copies in each partition.
 
 With many clusters the partitioner computes them in two levels and finds the nearest clusters with an hnsw index over
 the cluster centers. `twoLevelThreshold` (default 1024) and `centroidIndexThreshold` (default 4096) set from how many

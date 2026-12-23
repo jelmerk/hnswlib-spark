@@ -78,16 +78,6 @@ def test_two_level_clustering_and_centroid_index(spark: SparkSession) -> None:
     assert model.transform(df).where(F.size("partitions") == 0).count() == 0
 
 
-def test_copy_items_near_partition_boundaries(spark: SparkSession) -> None:
-    df = items(spark)
-    model = partitioner().setCopyFactor(1.3).fit(df)
-
-    assigned = model.assignItems(df)
-    assert assigned.select("id").distinct().count() == df.count()
-    assert 1.2 <= assigned.count() / df.count() <= 1.4
-    assert sum(row["numCopies"] for row in model.partitionSizes().collect()) > 0
-
-
 def test_save_and_load(spark: SparkSession, tmp_path: Path) -> None:
     df = items(spark)
     model = partitioner().fit(df).setNumProbe(2)

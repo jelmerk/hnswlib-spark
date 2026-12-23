@@ -132,38 +132,6 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
-    "copy items near partition boundaries into neighboring partitions" in {
-      val random = new Random(7L)
-      val points = (0 until numItems).map(_ => Array.fill(8)(random.nextGaussian()))
-      val frame  = points.zipWithIndex.map { case (v, id) => (id, Vectors.dense(v)) }.toDF("id", "features")
-
-      val withoutCopies = partitioner.fit(frame)
-      val withCopies    = partitioner.copy(ParamMap.empty).setCopyFactor(1.3).fit(frame)
-
-      val assigned = withCopies.assignItems(frame).select("id", "partition").as[(Int, Int)].collect()
-      val perItem  = assigned.groupBy { case (id, _) => id }.map { case (_, rows) => rows.length }
-
-      assigned.length.toDouble / numItems should be(1.3 +- 0.05)
-      perItem.size should be(numItems)
-      perItem.max should be(2)
-      assigned.groupBy { case (_, partition) => partition }.values.map(_.length).max.toDouble should be <= math.ceil(
-        1.05 * numItems / numPartitions * 1.3
-      )
-      routingRecall(withCopies, frame, points) should be > routingRecall(withoutCopies, frame, points)
-
-      val stored = withCopies
-        .partitionSizes()
-        .select(col("partition"), col("numItems") + col("numCopies"))
-        .as[(Int, Long)]
-        .collect()
-        .toMap
-      stored should be(assigned.groupBy { case (_, partition) => partition }.map { case (p, rows) =>
-        p -> rows.length.toLong
-      })
-
-      saveAndLoad(withCopies, frame).copies.thresholds.toSeq should be(withCopies.copies.thresholds.toSeq)
-    }
-
     "fail when numPartitions is not set" in {
       val exception = intercept[IllegalArgumentException](new BalancedPartitioner().fit(items))
       exception.getMessage should be("numPartitions must be set.")
@@ -175,37 +143,27 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
   }
 
-  private def routingRecall(
-      fitted: BalancedPartitionerModel,
-      frame: DataFrame = items,
-      points: Seq[Array[Double]] = vectors
-  ): Double = {
-    val partitionsOf = fitted
-      .assignItems(frame)
-      .select("id", "partition")
-      .as[(Int, Int)]
-      .collect()
-      .groupBy { case (id, _) => id }
-      .map { case (id, rows) => id -> rows.map { case (_, partition) => partition }.toSet }
+  private def routingRecall(fitted: BalancedPartitionerModel): Double = {
+    val partitionOf = fitted.assignItems(items).select("id", "partition").as[(Int, Int)].collect().toMap
 
     val routed = fitted
       .copy(ParamMap.empty)
       .setProbeStrategy("fixed")
       .setNumProbe(1)
-      .transform(frame.where(col("id") < 200))
+      .transform(items.where(col("id") < 200))
       .select("id", "partitions")
       .as[(Int, Seq[Int])]
       .collect()
 
     val recalls = routed.map { case (id, partitions) =>
-      val query      = points(id)
-      val neighbours = points.indices.sortBy(i => doubleEuclideanDistance(points(i), query)).take(10)
-      neighbours.count(n => partitionsOf(n).exists(partitions.contains)).toDouble / neighbours.size
+      val query      = vectors(id)
+      val neighbours = vectors.indices.sortBy(i => doubleEuclideanDistance(vectors(i), query)).take(10)
+      neighbours.count(n => partitions.contains(partitionOf(n))).toDouble / neighbours.size
     }
     recalls.sum / recalls.length
   }
 
-  private def saveAndLoad(fitted: BalancedPartitionerModel, frame: DataFrame = items): BalancedPartitionerModel =
+  private def saveAndLoad(fitted: BalancedPartitionerModel): BalancedPartitionerModel =
     withTempFolder { folder =>
       val path  = new File(folder, "model").getCanonicalPath
       val saved = fitted.copy(ParamMap.empty).setNumProbe(2).setProbeStrategy("fixed")
@@ -217,11 +175,11 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       loaded.numPartitions should be(numPartitions)
       loaded.getNumProbe should be(2)
       loaded.getProbeStrategy should be("fixed")
-      loaded.transform(frame).select("partitions").as[Seq[Int]].collect() should be(
-        saved.transform(frame).select("partitions").as[Seq[Int]].collect()
+      loaded.transform(items).select("partitions").as[Seq[Int]].collect() should be(
+        saved.transform(items).select("partitions").as[Seq[Int]].collect()
       )
-      loaded.assignItems(frame).select("partition").as[Int].collect() should be(
-        saved.assignItems(frame).select("partition").as[Int].collect()
+      loaded.assignItems(items).select("partition").as[Int].collect() should be(
+        saved.assignItems(items).select("partition").as[Int].collect()
       )
       loaded
     }
