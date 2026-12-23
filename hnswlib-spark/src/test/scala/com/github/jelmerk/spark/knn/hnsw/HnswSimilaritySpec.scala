@@ -497,6 +497,23 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
         summaries should have size hnsw.getNumPartitions.toLong
         summaries.map(_.size).sum should be(items.size)
         all(summaries.map(_.ramBytesUsed)) should be > 0L
+        summaries.map(_.numSearches).sum should be(0L)
+      }
+    }
+
+    "count the searches each partition answered" in {
+      val items = Seq(
+        InputRow(1000000L, Vectors.dense(0.0110, 0.2341)),
+        InputRow(2000000L, Vectors.dense(0.2300, 0.3891)),
+        InputRow(3000000L, Vectors.dense(0.4300, 0.9891))
+      )
+
+      withResource(hnsw.fit(items.toDF())) { model =>
+        model.transform(items.toDF()).collect()
+
+        val summaries = model.partitionSummaries().as[PartitionSummary].collect()
+
+        all(summaries.map(_.numSearches)) should be(items.size.toLong)
       }
     }
   }
