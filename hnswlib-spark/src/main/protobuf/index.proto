@@ -80,4 +80,5 @@ message SummaryRequest {
 
 message SummaryResponse {
   int32 size = 1;
+  int64 ram_bytes_used = 2;
 }

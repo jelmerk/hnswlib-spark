@@ -132,6 +132,9 @@ Scala 2.13 with `scala.util.Using`.
 Each task starts a gRPC service for querying the index and registers itself with the driver once the service is running. 
 The fit method completes when all partitions are registered, but the tasks continue running in the background.
 
+`partitionSummaries()` on the model returns a DataFrame with a row for each partition: the number of items in it
+(`size`), the approximate heap memory its index uses in bytes (`ramBytesUsed`), and the hosts serving it.
+
 ## Querying
 
 To query the index you call transform on the produced model. 

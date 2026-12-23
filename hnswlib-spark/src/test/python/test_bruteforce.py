@@ -48,6 +48,7 @@ def test_hnsw_partition_summaries(spark: SparkSession, bruteforce: BruteForceSim
 
         assert isinstance(df, DataFrame)
         assert [row.size for row in df.collect()] == [3]
+        assert all(row.ramBytesUsed > 0 for row in df.collect())
     finally:
         model.close()
 

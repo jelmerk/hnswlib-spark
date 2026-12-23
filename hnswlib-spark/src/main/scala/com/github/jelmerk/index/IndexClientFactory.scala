@@ -21,7 +21,7 @@ import io.grpc.stub.StreamObserver
 import org.apache.spark.sql.Row
 import org.apache.spark.sql.catalyst.expressions.GenericRow
 
-final case class PartitionSummary(partition: Int, size: Int, hosts: Seq[String])
+final case class PartitionSummary(partition: Int, size: Int, ramBytesUsed: Long, hosts: Seq[String])
 
 class IndexClient[TId, TVector, TDistance](
     indexAddresses: Map[PartitionAndReplica, InetSocketAddress],
@@ -144,7 +144,7 @@ class IndexClient[TId, TVector, TDistance](
           val hosts = indexAddresses.toList.collect {
             case (PartitionAndReplica(id, _), addr) if partition == id => s"${addr.getHostName}:${addr.getPort}"
           }
-          PartitionSummary(partition, resp.size, hosts)
+          PartitionSummary(partition, resp.size, resp.ramBytesUsed, hosts)
         }
       }
     }

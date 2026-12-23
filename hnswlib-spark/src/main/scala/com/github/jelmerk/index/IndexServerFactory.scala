@@ -107,7 +107,7 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
   }
 
   override def summary(request: SummaryRequest): Future[SummaryResponse] =
-    Future.successful(SummaryResponse(index.size))
+    Future.successful(SummaryResponse(index.size, index.ramBytesUsed))
 }
 
 class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](

@@ -934,7 +934,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
             numThreads = numThreads
           )
 
-          logInfo(partitionId, s"finished indexing ${items.size} items")
+          logInfo(partitionId, s"finished indexing ${items.size} items, the index uses ${index.ramBytesUsed} bytes")
 
           Iterator(index)
         },
