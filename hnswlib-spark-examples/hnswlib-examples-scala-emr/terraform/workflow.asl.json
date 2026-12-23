@@ -31,8 +31,6 @@
               "spark.executor.cores": "${executor_cores}",
               "spark.executor.memory": "${executor_memory}",
               "spark.executor.extraJavaOptions": "--add-modules jdk.incubator.vector",
-              "spark.serializer": "org.apache.spark.serializer.KryoSerializer",
-              "spark.kryo.registrator": "com.github.jelmerk.spark.HnswLibKryoRegistrator",
               "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
               "spark.sql.catalog.glue": "org.apache.iceberg.spark.SparkCatalog",
               "spark.sql.catalog.glue.type": "glue",
