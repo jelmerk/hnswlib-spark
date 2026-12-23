@@ -90,17 +90,24 @@ private[partitioning] object Packing {
     var stuck          = false
 
     while (!stuck && partitionLoads.exists(load => load > capacity || load < minLoad)) {
-      val overloaded = argMax(partitionLoads)
-      val move       =
-        if (partitionLoads(overloaded) > capacity) {
-          val leastLoaded = argMin(partitionLoads)
-          bestRebalanceMove(graph, assignment, c => assignment(c) == overloaded) { (c, conn) =>
-            (conn.keys.toSet + leastLoaded).filter(target =>
-              target != overloaded && partitionLoads(target) + graph.nodeWeights(c) <= capacity
-            )
+      val overloaded  = argMax(partitionLoads)
+      val underloaded = argMin(partitionLoads)
+
+      def shrinkOverloaded =
+        if (partitionLoads(overloaded) <= capacity) None
+        else
+          bestRebalanceMove(
+            graph,
+            assignment,
+            c => assignment(c) == overloaded && partitionLoads(overloaded) - graph.nodeWeights(c) >= minLoad
+          ) { (c, conn) =>
+            (conn.keys.toSet + underloaded)
+              .filter(target => target != overloaded && partitionLoads(target) + graph.nodeWeights(c) <= capacity)
           }
-        } else {
-          val underloaded = argMin(partitionLoads)
+
+      def growUnderloaded =
+        if (partitionLoads(underloaded) >= minLoad) None
+        else
           bestRebalanceMove(
             graph,
             assignment,
@@ -109,7 +116,8 @@ private[partitioning] object Packing {
                 partitionLoads(assignment(c)) - graph.nodeWeights(c) >= minLoad &&
                 partitionLoads(underloaded) + graph.nodeWeights(c) <= capacity
           )((_, _) => Set(underloaded))
-        }
+
+      val move = shrinkOverloaded.orElse(growUnderloaded)
 
       move match {
         case Some((cluster, target)) =>

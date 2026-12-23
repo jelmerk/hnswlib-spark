@@ -52,6 +52,15 @@ class PackingSpec extends AnyWordSpec {
       loads.min should be >= 70L
       loads.max should be <= 90L
     }
+
+    "fill underloaded partitions when an overloaded partition cannot shrink" in {
+      val graph      = WeightedGraph.fromPairs(Array(100L, 10L, 10L, 10L), Map.empty[(Int, Int), Long])
+      val assignment = Array(0, 1, 1, 1)
+
+      Packing.rebalance(graph, assignment, numPartitions = 3, minLoad = 10L, capacity = 60L)
+
+      Packing.loads(graph.nodeWeights, assignment, 3).toSeq should be(Seq(100L, 20L, 10L))
+    }
   }
 
   "Packing.pack" should {

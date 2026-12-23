@@ -244,7 +244,8 @@ private[partitioning] trait BalancedPartitionerParams
   final def getTwoLevelThreshold: Int = $(twoLevelThreshold)
 
   /** Param for the number of fine clusters above which nearest clusters are found with an HNSW index over the cluster
-    * centroids. Up to it, every centroid is compared. Default: 4096
+    * centroids. Up to it, every centroid is compared. Above it, fitting with the same seed can assign items to
+    * different partitions on each run, because the seed does not control how the HNSW index is built. Default: 4096
     *
     * @group expertParam
     */
@@ -271,10 +272,11 @@ private[partitioning] trait BalancedPartitionerParams
 
 private[partitioning] object VectorExtraction {
 
-  def extractor(dataType: DataType): Any => Array[Double] = dataType match {
-    case VectorType              => { case v: Vector => v.toArray }
-    case ArrayType(FloatType, _) => { case v: scala.collection.Seq[_] => v.map(_.asInstanceOf[Float].toDouble).toArray }
-    case ArrayType(DoubleType, _) => { case v: scala.collection.Seq[_] => v.map(_.asInstanceOf[Double]).toArray }
+  def extractor(dataType: DataType, column: String): Any => Array[Double] = dataType match {
+    case VectorType                                         => { case v: Vector => v.toArray }
+    case ArrayType(FloatType, _) | ArrayType(DoubleType, _) => { case v: scala.collection.Seq[_] =>
+      toDoubles(v, column)
+    }
     case other => throw new IllegalArgumentException(s"Unsupported vector type ${other.simpleString}.")
   }
 
@@ -284,11 +286,17 @@ private[partitioning] object VectorExtraction {
 
     dataType match {
       case VectorType               => udf((v: Vector) => f(nonNull(v).toArray))
-      case ArrayType(FloatType, _)  => udf((v: Seq[Float]) => f(nonNull(v).map(_.toDouble).toArray))
-      case ArrayType(DoubleType, _) => udf((v: Seq[Double]) => f(nonNull(v).toArray))
+      case ArrayType(FloatType, _)  => udf((v: Seq[java.lang.Float]) => f(toDoubles(nonNull(v), column)))
+      case ArrayType(DoubleType, _) => udf((v: Seq[java.lang.Double]) => f(toDoubles(nonNull(v), column)))
       case other => throw new IllegalArgumentException(s"Unsupported vector type ${other.simpleString}.")
     }
   }
+
+  private def toDoubles(values: scala.collection.Seq[_], column: String): Array[Double] =
+    values.map {
+      case value: java.lang.Number => value.doubleValue()
+      case _ => throw new IllegalArgumentException(s"Features column $column contains a null element.")
+    }.toArray
 }
 
 /** Companion class for BalancedPartitioner. */
@@ -381,7 +389,7 @@ class BalancedPartitioner(override val uid: String)
 
     val sparkContext = dataset.sparkSession.sparkContext
     val spherical    = getDistanceFunction != "euclidean"
-    val extract      = VectorExtraction.extractor(dataset.schema(getFeaturesCol).dataType)
+    val extract      = VectorExtraction.extractor(dataset.schema(getFeaturesCol).dataType, getFeaturesCol)
     val column       = getFeaturesCol
 
     val vectors: RDD[Array[Double]] = dataset.select(col(column)).rdd.map { row =>
@@ -397,7 +405,12 @@ class BalancedPartitioner(override val uid: String)
 
     val partitions        = getNumPartitions
     val requestedClusters = if (isSet(numFineClusters)) getNumFineClusters else 64 * partitions
-    val fraction          =
+    if (requestedClusters < partitions) {
+      throw new IllegalArgumentException(
+        s"numFineClusters ($requestedClusters) must be at least numPartitions ($partitions)."
+      )
+    }
+    val fraction =
       if (isSet(sampleFraction)) getSampleFraction
       else math.min(1.0, math.max(100.0 * requestedClusters, 100000.0) / numItems)
 
@@ -422,6 +435,12 @@ class BalancedPartitioner(override val uid: String)
       )
       val initial   = FineClustering.fit(dataset.sparkSession, sample, settings)
       val centroids = Centroids(splitOversized(sample, initial, sampleSize, partitions, spherical))
+      if (centroids.numClusters < partitions) {
+        throw new IllegalArgumentException(
+          s"Found only ${centroids.numClusters} distinct fine clusters, fewer than the $partitions partitions. " +
+            "Use fewer partitions or a larger sample."
+        )
+      }
 
       val approximate = centroids.numClusters > getCentroidIndexThreshold
       logInfo(
@@ -601,6 +620,8 @@ class BalancedPartitionerModel private[partitioning] (
   /** @group setParam */
   def setProbeEpsilon(value: Double): this.type = set(probeEpsilon, value)
 
+  @transient private lazy val broadcastIndex = SparkSession.active.sparkContext.broadcast(centroidIndex)
+
   /** Adds a column with the partitions to search for each query.
     *
     * @param dataset
@@ -610,24 +631,29 @@ class BalancedPartitionerModel private[partitioning] (
     */
   override def transform(dataset: Dataset[_]): DataFrame = {
     transformSchema(dataset.schema, logging = true)
+    if (getMinProbe > getMaxProbe) {
+      throw new IllegalArgumentException(s"minProbe ($getMinProbe) must not exceed maxProbe ($getMaxProbe).")
+    }
 
-    val broadcastIndex    = dataset.sparkSession.sparkContext.broadcast(centroidIndex)
+    val index             = broadcastIndex
     val partitions        = clusterPartitions
+    val reachable         = partitions.distinct.length
     val spherical         = isSpherical
     val strategy          = getProbeStrategy
-    val (probe, min, max) = (getNumProbe, getMinProbe, getMaxProbe)
-    val epsilon           = getProbeEpsilon
+    val (probe, min, max) =
+      (math.min(getNumProbe, reachable), math.min(getMinProbe, reachable), math.min(getMaxProbe, reachable))
+    val epsilon = getProbeEpsilon
 
     val route = VectorExtraction.vectorUdf(dataset.schema(getFeaturesCol).dataType, getFeaturesCol) { vector =>
-      val query = if (spherical) Centroids.normalize(vector) else vector
-      val index = broadcastIndex.value
+      val query   = if (spherical) Centroids.normalize(vector) else vector
+      val centers = index.value
       Routing
         .route(
           k => {
-            val results = index.findNearest(query, k)
+            val results = centers.findNearest(query, k)
             (results.map(_.item().id).toArray, results.map(_.distance()).toArray)
           },
-          index.size,
+          centers.size,
           partitions,
           strategy,
           probe,
@@ -654,13 +680,13 @@ class BalancedPartitionerModel private[partitioning] (
   def assignItems(dataset: Dataset[_]): DataFrame = {
     addColumn(dataset.schema, getPartitionCol, IntegerType)
 
-    val broadcastIndex = dataset.sparkSession.sparkContext.broadcast(centroidIndex)
-    val partitions     = clusterPartitions
-    val spherical      = isSpherical
+    val index      = broadcastIndex
+    val partitions = clusterPartitions
+    val spherical  = isSpherical
 
     val assign = VectorExtraction.vectorUdf(dataset.schema(getFeaturesCol).dataType, getFeaturesCol) { vector =>
       val item = if (spherical) Centroids.normalize(vector) else vector
-      broadcastIndex.value
+      index.value
         .findNearest(item, 1)
         .map(result => partitions(result.item().id))
         .headOption

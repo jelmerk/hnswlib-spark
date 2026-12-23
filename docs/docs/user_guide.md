@@ -413,7 +413,8 @@ Use a sample of the queries, because a brute force index compares each query wit
 
 With many clusters the partitioner computes them in two levels and finds the nearest clusters with an hnsw index over
 the cluster centers. `twoLevelThreshold` (default 1024) and `centroidIndexThreshold` (default 4096) set from how many
-clusters on these are used. When Spark serializes with Kryo, set the [registrator](#using-kryo-serialization) so the
+clusters on these are used. Above `centroidIndexThreshold` the `seed` no longer makes the assignment reproducible,
+because it does not control how the hnsw index is built. When Spark serializes with Kryo, set the [registrator](#using-kryo-serialization) so the
 hnsw index over the cluster centers can be sent to the executors.
 
 ### Saving and loading the partitioner

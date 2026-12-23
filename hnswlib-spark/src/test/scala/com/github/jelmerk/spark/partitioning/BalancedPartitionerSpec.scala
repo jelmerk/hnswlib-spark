@@ -132,6 +132,47 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
+    "fail on a null element in the features when fitting and when routing" in {
+      val floats = items.select(udf((v: Vector) => v.toArray.map(_.toFloat)).apply(col("features")).as("features"))
+      val broken = floats.union(Seq(Seq[java.lang.Float](1.0f, null)).toDF("features"))
+
+      val fitted = partitioner.fit(floats)
+      Seq[() => Any](() => partitioner.fit(broken), () => fitted.transform(broken).collect()).foreach { run =>
+        rootCause(intercept[Exception](run())).getMessage should be("Features column features contains a null element.")
+      }
+    }
+
+    "fail when numFineClusters is below numPartitions" in {
+      val exception =
+        intercept[IllegalArgumentException](partitioner.copy(ParamMap.empty).setNumFineClusters(2).fit(items))
+      exception.getMessage should be("numFineClusters (2) must be at least numPartitions (4).")
+    }
+
+    "fail when the items form fewer distinct clusters than partitions" in {
+      val duplicates = Seq.fill(100)(Tuple1(Vectors.dense(1.0, 2.0))).toDF("features")
+      val exception  = intercept[IllegalArgumentException](partitioner.fit(duplicates))
+      exception.getMessage should startWith("Found only 1 distinct fine clusters")
+    }
+
+    "fail when every vector is zero with cosine distance" in {
+      val zeros     = Seq.fill(100)(Tuple1(Vectors.dense(0.0, 0.0))).toDF("features")
+      val exception = intercept[IllegalArgumentException](
+        partitioner.copy(ParamMap.empty).setDistanceFunction("cosine").fit(zeros)
+      )
+      exception.getMessage should be("Every sampled vector is zero, which has no direction to cluster on.")
+    }
+
+    "fail when minProbe exceeds maxProbe" in {
+      val exception =
+        intercept[IllegalArgumentException](model.copy(ParamMap.empty).setMinProbe(3).setMaxProbe(2).transform(items))
+      exception.getMessage should be("minProbe (3) must not exceed maxProbe (2).")
+    }
+
+    "route to every partition when more partitions are probed than exist" in {
+      val routed = model.copy(ParamMap.empty).setProbeStrategy("fixed").setNumProbe(10).transform(items.limit(5))
+      routed.select("partitions").as[Seq[Int]].collect().foreach(_.sorted should be(0 until numPartitions))
+    }
+
     "fail when numPartitions is not set" in {
       val exception = intercept[IllegalArgumentException](new BalancedPartitioner().fit(items))
       exception.getMessage should be("numPartitions must be set.")
@@ -142,6 +183,9 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       exception.getMessage should be("Features column features must be a float array, double array or vector.")
     }
   }
+
+  private def rootCause(throwable: Throwable): Throwable =
+    Option(throwable.getCause).map(rootCause).getOrElse(throwable)
 
   private def routingRecall(fitted: BalancedPartitionerModel): Double = {
     val partitionOf = fitted.assignItems(items).select("id", "partition").as[(Int, Int)].collect().toMap

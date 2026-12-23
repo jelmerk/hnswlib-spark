@@ -29,6 +29,9 @@ private[partitioning] object FineClustering {
 
   def fit(sparkSession: SparkSession, sample: RDD[Array[Double]], settings: Settings): Seq[Array[Double]] = {
     val points = if (settings.spherical) sample.filter(v => VectorUtils.magnitude(v) > 0.0) else sample
+    if (settings.spherical && points.isEmpty()) {
+      throw new IllegalArgumentException("Every sampled vector is zero, which has no direction to cluster on.")
+    }
 
     val centers =
       if (settings.numClusters == 1) Seq(mean(points))

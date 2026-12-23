@@ -23,7 +23,10 @@ class CentroidIndexSpec extends AnyWordSpec {
   private def nearestTwo(index: Index[Int, Array[Double], CentroidItem, Double]) =
     queries.map(q => index.findNearest(q, 2).map(_.item().id))
 
-  private val exactNearestTwo = queries.map(q => Routing.sortedClusters(centroids.squaredDistances(q)).take(2).toSeq)
+  private val exactNearestTwo = queries.map(q => {
+    val distances = centroids.squaredDistances(q)
+    distances.indices.sortBy(distances(_)).take(2)
+  })
 
   "Centroids" should {
 

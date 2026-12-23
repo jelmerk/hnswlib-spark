@@ -17,7 +17,7 @@ class RoutingSpec extends AnyWordSpec {
       maxProbe: Int = 8,
       epsilon: Double = 0.1
   ) = {
-    val sorted = Routing.sortedClusters(distances)
+    val sorted = distances.indices.sortBy(distances(_)).toArray
     Routing
       .route(
         _ => (sorted, sorted.map(distances(_))),
@@ -107,10 +107,4 @@ class RoutingSpec extends AnyWordSpec {
     }
   }
 
-  "Routing.sortedClusters" should {
-
-    "order clusters by ascending distance" in {
-      Routing.sortedClusters(distances).toSeq should be(Seq(0, 4, 1, 2, 3))
-    }
-  }
 }

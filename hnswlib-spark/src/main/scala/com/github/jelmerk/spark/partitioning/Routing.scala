@@ -104,13 +104,4 @@ private[partitioning] object Routing {
       if (done || complete) Some(selected.toArray) else None
     }
   }
-
-  /** Cluster indices ordered by ascending distance. */
-  def sortedClusters(distances: Array[Double]): Array[Int] = {
-    val keys = Array.tabulate(distances.length) { c =>
-      (java.lang.Float.floatToRawIntBits(distances(c).toFloat).toLong << 32) | (c.toLong & 0xffffffffL)
-    }
-    java.util.Arrays.sort(keys)
-    keys.map(key => (key & 0xffffffffL).toInt)
-  }
 }
