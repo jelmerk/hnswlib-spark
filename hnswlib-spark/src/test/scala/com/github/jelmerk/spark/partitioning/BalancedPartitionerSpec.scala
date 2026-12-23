@@ -38,7 +38,9 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
   }
 
   private lazy val items: DataFrame =
-    vectors.zipWithIndex.map { case (v, id) => (id, Vectors.dense(v)) }.toDF("id", "features")
+    spark.sparkContext
+      .parallelize(vectors.zipWithIndex.map { case (v, id) => (id, Vectors.dense(v)) })
+      .toDF("id", "features")
 
   private val partitioner = new BalancedPartitioner()
     .setNumPartitions(numPartitions)
@@ -134,7 +136,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
     "fail on a null element in the features when fitting and when routing" in {
       val floats = items.select(udf((v: Vector) => v.toArray.map(_.toFloat)).apply(col("features")).as("features"))
-      val broken = floats.union(Seq(Seq[java.lang.Float](1.0f, null)).toDF("features"))
+      val broken = floats.union(spark.sparkContext.parallelize(Seq(Seq[java.lang.Float](1.0f, null))).toDF("features"))
 
       val fitted = partitioner.fit(floats)
       Seq[() => Any](() => partitioner.fit(broken), () => fitted.transform(broken).collect()).foreach { run =>
@@ -149,13 +151,13 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "fail when the items form fewer distinct clusters than partitions" in {
-      val duplicates = Seq.fill(100)(Tuple1(Vectors.dense(1.0, 2.0))).toDF("features")
+      val duplicates = spark.sparkContext.parallelize(Seq.fill(100)(Tuple1(Vectors.dense(1.0, 2.0)))).toDF("features")
       val exception  = intercept[IllegalArgumentException](partitioner.fit(duplicates))
       exception.getMessage should startWith("Found only 1 fine clusters")
     }
 
     "fail when every vector is zero with cosine distance" in {
-      val zeros     = Seq.fill(100)(Tuple1(Vectors.dense(0.0, 0.0))).toDF("features")
+      val zeros     = spark.sparkContext.parallelize(Seq.fill(100)(Tuple1(Vectors.dense(0.0, 0.0)))).toDF("features")
       val exception = intercept[IllegalArgumentException](
         partitioner.copy(ParamMap.empty).setDistanceFunction("cosine").fit(zeros)
       )
@@ -206,7 +208,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     }
 
     "fail on vectors with a different number of dimensions" in {
-      val short = Seq(Tuple1(Vectors.dense(1.0, 2.0))).toDF("features")
+      val short = spark.sparkContext.parallelize(Seq(Tuple1(Vectors.dense(1.0, 2.0)))).toDF("features")
       Seq[() => Any](() => model.transform(short).collect(), () => model.assignItems(short).collect()).foreach { run =>
         rootCause(intercept[Exception](run())).getMessage should be(
           "Features column features has a vector of 2 dimensions, expected 16."
