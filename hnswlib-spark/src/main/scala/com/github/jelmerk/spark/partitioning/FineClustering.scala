@@ -70,15 +70,16 @@ private[partitioning] object FineClustering {
       points
         .mapPartitionsWithIndex { (index, it) =>
           val random = new Random(seed + index)
-          it.flatMap { v =>
+          it.zipWithIndex.flatMap { case (v, position) =>
             val cluster = broadcastCentroids.value.nearest(v)
-            if (random.nextDouble() < keepProbability(cluster)) Iterator(cluster -> v) else Iterator.empty
+            if (random.nextDouble() < keepProbability(cluster)) Iterator(cluster -> ((index, position), v))
+            else Iterator.empty
           }
         }
         .groupByKey(math.max(1, math.min(numCoarse, points.getNumPartitions)))
         .flatMap { case (cluster, members) =>
           LocalKMeans.fit(
-            members.toIndexedSeq,
+            members.toIndexedSeq.sortBy(_._1).map(_._2),
             allocation(cluster),
             maxIter,
             tol,

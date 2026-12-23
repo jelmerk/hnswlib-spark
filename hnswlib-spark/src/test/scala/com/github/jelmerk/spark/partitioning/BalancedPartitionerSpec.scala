@@ -187,6 +187,33 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       loaded.params.foreach(param => loaded.getDefault(param) should be(model.getDefault(param)))
     }
 
+    "fit on items that already have a column named like the query partitions column" in {
+      partitioner.fit(items.withColumn("partitions", lit(1))).numPartitions should be(numPartitions)
+    }
+
+    "fit the same clusters in two levels for the same seed" in {
+      val twoLevel = partitioner.copy(ParamMap.empty).setTwoLevelThreshold(16)
+      val first    = twoLevel.fit(items)
+      val second   = twoLevel.fit(items)
+      second.clusterPartitions.toSeq should be(first.clusterPartitions.toSeq)
+      (0 until first.centroidIndex.size).foreach { c =>
+        second.centroidIndex(c).vector.toSeq should be(first.centroidIndex(c).vector.toSeq)
+      }
+    }
+
+    "reuse the broadcast of the centroid index" in {
+      model.sharedIndex.broadcast should be theSameInstanceAs model.sharedIndex.broadcast
+    }
+
+    "fail on vectors with a different number of dimensions" in {
+      val short = Seq(Tuple1(Vectors.dense(1.0, 2.0))).toDF("features")
+      Seq[() => Any](() => model.transform(short).collect(), () => model.assignItems(short).collect()).foreach { run =>
+        rootCause(intercept[Exception](run())).getMessage should be(
+          "Features column features has a vector of 2 dimensions, expected 16."
+        )
+      }
+    }
+
     "fail when minProbe exceeds maxProbe" in {
       val exception =
         intercept[IllegalArgumentException](model.copy(ParamMap.empty).setMinProbe(3).setMaxProbe(2).transform(items))

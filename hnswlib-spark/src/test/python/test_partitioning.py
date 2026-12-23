@@ -47,6 +47,16 @@ def test_assign_items_and_route_queries(spark: SparkSession) -> None:
     assert model.numPartitions == 2
 
 
+def test_assign_items_uses_params_set_on_the_model(spark: SparkSession) -> None:
+    df = items(spark)
+    model = partitioner().fit(df)
+
+    assigned = model.setFeaturesCol("vector").setPartitionCol("shard").assignItems(
+        df.withColumnRenamed("features", "vector")
+    )
+    assert "shard" in assigned.columns
+
+
 def test_partitions_can_be_used_by_hnsw(spark: SparkSession) -> None:
     df = items(spark)
     model = partitioner().fit(df)

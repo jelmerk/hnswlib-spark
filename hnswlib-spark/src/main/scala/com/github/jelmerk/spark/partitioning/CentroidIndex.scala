@@ -3,6 +3,7 @@ package com.github.jelmerk.spark.partitioning
 import com.github.jelmerk.hnswlib.scala.{doubleEuclideanDistance, Index, Item}
 import com.github.jelmerk.hnswlib.scala.bruteforce.BruteForceIndex
 import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
+import org.apache.spark.SparkContext
 import org.apache.spark.broadcast.Broadcast
 import org.apache.spark.sql.SparkSession
 
@@ -10,11 +11,21 @@ private[partitioning] final case class CentroidItem(id: Int, vector: Array[Doubl
   override def dimensions: Int = vector.length
 }
 
-/** A centroid index that is broadcast at most once, however many models share it. */
+/** A centroid index that is broadcast at most once per Spark context, however many models share it. */
 private[partitioning] final class SharedCentroidIndex(val index: Index[Int, Array[Double], CentroidItem, Double]) {
 
-  lazy val broadcast: Broadcast[Index[Int, Array[Double], CentroidItem, Double]] =
-    SparkSession.active.sparkContext.broadcast(index)
+  val dimensions: Int = index(0).vector.length
+
+  private var current = Option.empty[(SparkContext, Broadcast[Index[Int, Array[Double], CentroidItem, Double]])]
+
+  def broadcast: Broadcast[Index[Int, Array[Double], CentroidItem, Double]] = synchronized {
+    val sparkContext = SparkSession.active.sparkContext
+    current.collect { case (context, broadcast) if context eq sparkContext => broadcast }.getOrElse {
+      val broadcast = sparkContext.broadcast(index)
+      current = Some(sparkContext -> broadcast)
+      broadcast
+    }
+  }
 }
 
 /** Builds brute force and HNSW indices over the cluster centroids, searched by euclidean distance. */

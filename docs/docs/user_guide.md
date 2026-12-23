@@ -363,8 +363,6 @@ with bruteforce.fit(partitioner_model.assignItems(items)) as model:
 
 {% tab example_partitioning_recall scala %}
 ```scala
-import scala.util.Using
-
 import com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarity
 import com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator
 import org.apache.spark.ml.param.ParamMap
@@ -378,7 +376,8 @@ val bruteforce = new BruteForceSimilarity()
   .setNumThreads(2)
   .setK(10)
 
-Using.resource(bruteforce.fit(partitionerModel.assignItems(items))) { model =>
+val model = bruteforce.fit(partitionerModel.assignItems(items))
+try {
   val exact = model.setPredictionCol("exact").transform(queries)
 
   val routed = model
@@ -392,6 +391,8 @@ Using.resource(bruteforce.fit(partitionerModel.assignItems(items))) { model =>
     .setExactNeighborsCol("exact")
 
   println(evaluator.evaluate(routed))
+} finally {
+  model.close()
 }
 ```
 {% endtab %}

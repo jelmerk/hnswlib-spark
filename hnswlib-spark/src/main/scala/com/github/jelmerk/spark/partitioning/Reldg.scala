@@ -42,10 +42,15 @@ private[spark] object Reldg {
 
     val order      = new Random(seed).shuffle(graph.nodeWeights.indices.toVector)
     val assignment = initial.map(_.clone()).getOrElse(Array.fill(graph.numNodes)(-1))
-    var best       = initial.map(_.clone())
-    var bestCut    = initial.fold(Long.MaxValue)(graph.edgeCut)
-    var pass       = 0
-    var converged  = false
+    val fits       = initial.filter { start =>
+      val loads = new Array[Long](numPartitions)
+      start.indices.foreach(v => if (start(v) >= 0) loads(start(v)) += graph.nodeWeights(v))
+      loads.forall(_ <= capacity)
+    }
+    var best      = fits.map(_.clone())
+    var bestCut   = fits.fold(Long.MaxValue)(graph.edgeCut)
+    var pass      = 0
+    var converged = false
 
     while (pass < maxPasses && !converged) {
       val previous = assignment.clone()

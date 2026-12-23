@@ -33,6 +33,12 @@ class ReldgSpec extends AnyWordSpec {
       loads(assignment).max should be <= 90L
     }
 
+    "replace an initial assignment that exceeds the capacity with one that fits" in {
+      val allInOne = Array.fill(16)(0)
+
+      loads(Reldg.partition(twoGroups, 2, 80L, 10, 1L, Some(allInOne))).max should be <= 80L
+    }
+
     "leave the initial assignment unchanged without passes" in {
       Reldg.partition(twoGroups, 2, 90L, maxPasses = 0, seed = 1L, Some(interleaved)).toSeq should be(interleaved.toSeq)
     }

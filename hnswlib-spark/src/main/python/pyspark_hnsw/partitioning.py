@@ -299,6 +299,7 @@ class BalancedPartitionerModel(
         Adds a column with the partition of each item.
         """
         assert self._java_obj is not None
+        self._transfer_params_to_java()
         return self._call_java("assignItems", dataset)
 
     def partitionSizes(self) -> DataFrame:
@@ -306,6 +307,7 @@ class BalancedPartitionerModel(
         Returns the number of items and fine clusters in each partition, as counted when the partitioner was fitted.
         """
         assert self._java_obj is not None
+        self._transfer_params_to_java()
         return self._call_java("partitionSizes")
 
     def setFeaturesCol(self, value: str) -> "BalancedPartitionerModel":

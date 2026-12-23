@@ -270,7 +270,7 @@ private[partitioning] trait BalancedPartitionerParams
   )
 }
 
-private[partitioning] object VectorExtraction {
+private[partitioning] object VectorExtraction extends Serializable {
 
   def extractor(dataType: DataType, column: String): Any => Array[Double] = dataType match {
     case VectorType                                         => { case v: Vector => v.toArray }
@@ -280,17 +280,28 @@ private[partitioning] object VectorExtraction {
     case other => throw new IllegalArgumentException(s"Unsupported vector type ${other.simpleString}.")
   }
 
-  def vectorUdf[T: TypeTag](dataType: DataType, column: String)(f: Array[Double] => T): UserDefinedFunction = {
+  def vectorUdf[T: TypeTag](dataType: DataType, column: String, dimensions: Int)(
+      f: Array[Double] => T
+  ): UserDefinedFunction = {
     def nonNull[V <: AnyRef](value: V): V =
       Option(value).getOrElse(throw new IllegalArgumentException(s"Features column $column is null."))
 
+    def checked(vector: Array[Double]): T = f(requireDimensions(vector, dimensions, column))
+
     dataType match {
-      case VectorType               => udf((v: Vector) => f(nonNull(v).toArray))
-      case ArrayType(FloatType, _)  => udf((v: Seq[java.lang.Float]) => f(toDoubles(nonNull(v), column)))
-      case ArrayType(DoubleType, _) => udf((v: Seq[java.lang.Double]) => f(toDoubles(nonNull(v), column)))
+      case VectorType               => udf((v: Vector) => checked(nonNull(v).toArray))
+      case ArrayType(FloatType, _)  => udf((v: Seq[java.lang.Float]) => checked(toDoubles(nonNull(v), column)))
+      case ArrayType(DoubleType, _) => udf((v: Seq[java.lang.Double]) => checked(toDoubles(nonNull(v), column)))
       case other => throw new IllegalArgumentException(s"Unsupported vector type ${other.simpleString}.")
     }
   }
+
+  def requireDimensions(vector: Array[Double], dimensions: Int, column: String): Array[Double] =
+    if (vector.length == dimensions) vector
+    else
+      throw new IllegalArgumentException(
+        s"Features column $column has a vector of ${vector.length} dimensions, expected $dimensions."
+      )
 
   private def toDoubles(values: scala.collection.Seq[_], column: String): Array[Double] =
     values.map {
@@ -381,7 +392,7 @@ class BalancedPartitioner(override val uid: String)
   def setTol(value: Double): this.type = set(tol, value)
 
   override def fit(dataset: Dataset[_]): BalancedPartitionerModel = {
-    transformSchema(dataset.schema, logging = true)
+    validateFeatures(dataset.schema)
 
     if (!isDefined(numPartitions)) {
       throw new IllegalArgumentException("numPartitions must be set.")
@@ -451,8 +462,9 @@ class BalancedPartitioner(override val uid: String)
 
       logInfo(s"Assigning $numItems items to ${centroids.numClusters} fine clusters.")
       val broadcastIndex = sparkContext.broadcast(centroidIndex)
-      val pairCounts     = countPairs(vectors, broadcastIndex)
-      broadcastIndex.destroy()
+      val pairCounts     =
+        try countPairs(vectors, broadcastIndex, centroids.dimensions, column)
+        finally broadcastIndex.destroy()
 
       val clusterSizes = new Array[Long](centroids.numClusters)
       pairCounts.foreach { case ((first, _), count) => clusterSizes(first) += count }
@@ -564,13 +576,16 @@ class BalancedPartitioner(override val uid: String)
 
   private def countPairs(
       vectors: RDD[Array[Double]],
-      broadcastIndex: Broadcast[Index[Int, Array[Double], CentroidItem, Double]]
+      broadcastIndex: Broadcast[Index[Int, Array[Double], CentroidItem, Double]],
+      dimensions: Int,
+      column: String
   ): Array[((Int, Int), Long)] =
     vectors
       .mapPartitions { it =>
         val counts = mutable.HashMap.empty[(Int, Int), Long]
         it.foreach { v =>
-          val pair = broadcastIndex.value.findNearest(v, 2).map(_.item().id) match {
+          val vector = VectorExtraction.requireDimensions(v, dimensions, column)
+          val pair   = broadcastIndex.value.findNearest(vector, 2).map(_.item().id) match {
             case Seq(first, second) => (first, second)
             case Seq(first)         => (first, -1)
             case _                  => throw new IllegalStateException("The centroid index is empty.")
@@ -648,7 +663,8 @@ class BalancedPartitionerModel private[partitioning] (
       (math.min(getNumProbe, reachable), math.min(getMinProbe, reachable), math.min(getMaxProbe, reachable))
     val epsilon = getProbeEpsilon
 
-    val route = VectorExtraction.vectorUdf(dataset.schema(getFeaturesCol).dataType, getFeaturesCol) { vector =>
+    val featuresType = dataset.schema(getFeaturesCol).dataType
+    val route        = VectorExtraction.vectorUdf(featuresType, getFeaturesCol, sharedIndex.dimensions) { vector =>
       val query   = if (spherical) Centroids.normalize(vector) else vector
       val centers = index.value
       Routing
@@ -688,7 +704,8 @@ class BalancedPartitionerModel private[partitioning] (
     val partitions = clusterPartitions
     val spherical  = isSpherical
 
-    val assign = VectorExtraction.vectorUdf(dataset.schema(getFeaturesCol).dataType, getFeaturesCol) { vector =>
+    val featuresType = dataset.schema(getFeaturesCol).dataType
+    val assign       = VectorExtraction.vectorUdf(featuresType, getFeaturesCol, sharedIndex.dimensions) { vector =>
       val item = if (spherical) Centroids.normalize(vector) else vector
       index.value
         .findNearest(item, 1)
