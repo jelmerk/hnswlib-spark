@@ -127,6 +127,8 @@ lazy val uberJar = (project in file("hnswlib-spark"))
     name := s"hnswlib-spark-uberjar_${sparkVersion.value.split('.').take(2).mkString("_")}",
     noPublishSettings,
     autoScalaLibrary := false,
+    compileOrder     := CompileOrder.JavaThenScala,
+    javacOptions ++= Seq("--add-modules", "jdk.incubator.vector"),
     Compile / unmanagedResourceDirectories += baseDirectory.value / "src" / "main" / "python",
     Compile / unmanagedResources / includeFilter := {
       val pythonSrcDir = baseDirectory.value / "src" / "main" / "python"

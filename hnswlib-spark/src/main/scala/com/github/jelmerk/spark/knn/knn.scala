@@ -707,15 +707,18 @@ package object knn {
     case value                              => userDistanceFunction(value)
   }
 
-  implicit private[knn] def sq8VectorDistanceFunction(name: String): DistanceFunction[Sq8Vector, Float] = name match {
-    case DistanceFunctionNames.Sq8Euclidean    => Sq8VectorDistanceFunctions.euclideanDistance
-    case DistanceFunctionNames.Sq8InnerProduct => Sq8VectorDistanceFunctions.innerProduct
-    case value                                 =>
-      throw new IllegalArgumentException(
-        s"Distance function $value cannot be used with sq8 codes, " +
-          s"use ${DistanceFunctionNames.Sq8Euclidean} or ${DistanceFunctionNames.Sq8InnerProduct}."
-      )
-  }
+  implicit private[knn] def sq8VectorDistanceFunction(name: String): DistanceFunction[Sq8Vector, Float] =
+    (name, vectorApiAvailable) match {
+      case (DistanceFunctionNames.Sq8Euclidean, true)    => Sq8VectorDistanceFunctions.vectorApiEuclideanDistance
+      case (DistanceFunctionNames.Sq8Euclidean, _)       => Sq8VectorDistanceFunctions.euclideanDistance
+      case (DistanceFunctionNames.Sq8InnerProduct, true) => Sq8VectorDistanceFunctions.vectorApiInnerProduct
+      case (DistanceFunctionNames.Sq8InnerProduct, _)    => Sq8VectorDistanceFunctions.innerProduct
+      case (value, _)                                    =>
+        throw new IllegalArgumentException(
+          s"Distance function $value cannot be used with sq8 codes, " +
+            s"use ${DistanceFunctionNames.Sq8Euclidean} or ${DistanceFunctionNames.Sq8InnerProduct}."
+        )
+    }
 
   @SuppressWarnings(Array("CatchThrowable"))
   private def vectorApiAvailable: Boolean = try {
