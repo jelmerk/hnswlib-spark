@@ -20,7 +20,7 @@ def pipeline() -> Pipeline:
     hnsw = HnswSimilarity(
         identifierCol="id",
         featuresCol="quantized",
-        distanceFunction="sq8-euclidean",
+        distanceFunction="euclidean",
         k=3,
         numPartitions=2,
         numThreads=1,

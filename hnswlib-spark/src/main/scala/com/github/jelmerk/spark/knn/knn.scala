@@ -62,9 +62,6 @@ package object knn {
     val Euclidean    = "euclidean"
     val InnerProduct = "inner-product"
     val Manhattan    = "manhattan"
-
-    val Sq8Euclidean    = "sq8-euclidean"
-    val Sq8InnerProduct = "sq8-inner-product"
   }
 
   /** Names of the identifier and vector types, as stored in the metadata of saved models. */
@@ -737,14 +734,19 @@ package object knn {
 
   implicit private[knn] def sq8VectorDistanceFunction(name: String): DistanceFunction[Sq8Vector, Float] =
     (name, vectorApiAvailable) match {
-      case (DistanceFunctionNames.Sq8Euclidean, true)    => Sq8VectorDistanceFunctions.vectorApiEuclideanDistance
-      case (DistanceFunctionNames.Sq8Euclidean, _)       => Sq8VectorDistanceFunctions.euclideanDistance
-      case (DistanceFunctionNames.Sq8InnerProduct, true) => Sq8VectorDistanceFunctions.vectorApiInnerProduct
-      case (DistanceFunctionNames.Sq8InnerProduct, _)    => Sq8VectorDistanceFunctions.innerProduct
-      case (value, _)                                    =>
+      case (DistanceFunctionNames.Euclidean, true)    => Sq8VectorDistanceFunctions.vectorApiEuclideanDistance
+      case (DistanceFunctionNames.Euclidean, _)       => Sq8VectorDistanceFunctions.euclideanDistance
+      case (DistanceFunctionNames.InnerProduct, true) => Sq8VectorDistanceFunctions.vectorApiInnerProduct
+      case (DistanceFunctionNames.InnerProduct, _)    => Sq8VectorDistanceFunctions.innerProduct
+      case (DistanceFunctionNames.Cosine, _)          =>
         throw new IllegalArgumentException(
-          s"Distance function $value cannot be used with sq8 codes, " +
-            s"use ${DistanceFunctionNames.Sq8Euclidean} or ${DistanceFunctionNames.Sq8InnerProduct}."
+          s"Distance function ${DistanceFunctionNames.Cosine} cannot be used with quantized vectors. " +
+            s"Normalize the vectors with Normalizer before quantizing them and use ${DistanceFunctionNames.InnerProduct}."
+        )
+      case (value, _) =>
+        throw new IllegalArgumentException(
+          s"Distance function $value cannot be used with quantized vectors, " +
+            s"use ${DistanceFunctionNames.Euclidean} or ${DistanceFunctionNames.InnerProduct}."
         )
     }
 

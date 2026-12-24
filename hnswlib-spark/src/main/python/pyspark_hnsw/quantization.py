@@ -88,7 +88,7 @@ class ScalarQuantizer(
     HnswLibMLReadable["ScalarQuantizer"],
 ):
     """
-    Quantizes vectors to one byte per dimension. Index the output column with the sq8-euclidean or sq8-inner-product
+    Quantizes vectors to one byte per dimension. Index the output column with the euclidean or inner-product
     distance function, and transform queries with the same fitted model.
     """
 

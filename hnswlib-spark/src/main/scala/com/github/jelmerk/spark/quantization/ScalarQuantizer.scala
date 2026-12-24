@@ -54,8 +54,8 @@ private[quantization] trait ScalarQuantizerParams extends Params with HasInputCo
   *
   * Fitting computes one range for all dimensions from the quantiles of all values. Each value is then mapped to one of
   * 256 steps within that range. The output column holds [[Sq8Vector]] values, which `HnswSimilarity` and
-  * `BruteForceSimilarity` index and search with the `sq8-euclidean` and `sq8-inner-product` distance functions. Queries
-  * must be transformed by the same model as the items.
+  * `BruteForceSimilarity` index and search with the `euclidean` and `inner-product` distance functions. Queries must be
+  * transformed by the same model as the items.
   *
   * @param uid
   *   identifier

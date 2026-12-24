@@ -42,7 +42,7 @@ class QuantizedSimilaritySpec extends AnyWordSpec with SharedSparkContext {
   private val hnsw = new HnswSimilarity()
     .setIdentifierCol("id")
     .setFeaturesCol("quantized")
-    .setDistanceFunction("sq8-euclidean")
+    .setDistanceFunction("euclidean")
     .setNumPartitions(2)
     .setNumThreads(1)
     .setK(5)
@@ -50,7 +50,7 @@ class QuantizedSimilaritySpec extends AnyWordSpec with SharedSparkContext {
   private val bruteForce = new BruteForceSimilarity()
     .setIdentifierCol("id")
     .setFeaturesCol("quantized")
-    .setDistanceFunction("sq8-euclidean")
+    .setDistanceFunction("euclidean")
     .setNumPartitions(2)
     .setNumThreads(1)
     .setK(5)
@@ -83,7 +83,7 @@ class QuantizedSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
     "search with the inner product" in {
       val model = new Pipeline()
-        .setStages(Array(quantizer, hnsw.copy(ParamMap.empty).setDistanceFunction("sq8-inner-product")))
+        .setStages(Array(quantizer, hnsw.copy(ParamMap.empty).setDistanceFunction("inner-product")))
         .fit(items)
 
       withResource(PipelineModels.closeable(model)) { _ =>
@@ -93,14 +93,25 @@ class QuantizedSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       }
     }
 
-    "reject a distance function that does not work on sq8 codes" in {
+    "reject cosine distance and point to normalizing the vectors" in {
       val quantized = quantizer.fit(items).transform(items)
 
       the[IllegalArgumentException] thrownBy hnsw
         .copy(ParamMap.empty)
         .setDistanceFunction("cosine")
         .fit(quantized) should have message
-      "Distance function cosine cannot be used with sq8 codes, use sq8-euclidean or sq8-inner-product."
+      "Distance function cosine cannot be used with quantized vectors. " +
+      "Normalize the vectors with Normalizer before quantizing them and use inner-product."
+    }
+
+    "reject other distance functions" in {
+      val quantized = quantizer.fit(items).transform(items)
+
+      the[IllegalArgumentException] thrownBy hnsw
+        .copy(ParamMap.empty)
+        .setDistanceFunction("manhattan")
+        .fit(quantized) should have message
+      "Distance function manhattan cannot be used with quantized vectors, use euclidean or inner-product."
     }
 
     "reject queries quantized by a different quantizer model" in {
