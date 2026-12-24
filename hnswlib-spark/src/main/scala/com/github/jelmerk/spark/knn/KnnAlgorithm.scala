@@ -3,10 +3,11 @@ package com.github.jelmerk.spark.knn
 import java.io.InputStream
 import java.net.{InetAddress, InetSocketAddress}
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.{ConcurrentHashMap, TimeUnit}
+import java.util.concurrent.atomic.AtomicInteger
 
 import scala.concurrent.{Await, Future}
-import scala.concurrent.duration.Duration
+import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
@@ -30,6 +31,7 @@ import org.apache.spark.ml.param.shared.{HasFeaturesCol, HasPredictionCol}
 import org.apache.spark.ml.util.{DefaultParamsWritable, MLReader, MLWriter}
 import org.apache.spark.rdd.RDD
 import org.apache.spark.resource.{ResourceProfileBuilder, TaskResourceRequests}
+import org.apache.spark.scheduler.{SparkListener, SparkListenerJobStart, SparkListenerTaskEnd, SparkListenerTaskStart}
 import org.apache.spark.sql._
 import org.apache.spark.sql.catalyst.ScalaReflection
 import org.apache.spark.sql.functions._
@@ -618,22 +620,69 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   *   the running job
   * @param security
   *   secures the calls to the index servers
+  * @param tasks
+  *   counts the running tasks of the job
   */
 private[knn] final class ServingJob(
     sparkContext: SparkContext,
     val jobGroup: String,
     val job: Future[_],
-    val security: TransportSecurity
-) {
+    val security: TransportSecurity,
+    tasks: ServingTasks
+) extends Logging {
 
   @volatile private var closed = false
 
   def isClosed: Boolean = closed
 
+  /** Cancels the job and waits until its tasks have ended, or until [[ServingJob.StopTimeout]] has passed. */
   def close(): Unit = {
     sparkContext.cancelJobGroup(jobGroup)
     closed = true
+
+    val deadline = System.nanoTime() + ServingJob.StopTimeout.toNanos
+    while (!sparkContext.isStopped && tasks.running > 0 && System.nanoTime() < deadline) {
+      Thread.sleep(50)
+    }
+
+    if (!sparkContext.isStopped && tasks.running > 0) {
+      logWarning(s"Index servers of job group $jobGroup did not stop within ${ServingJob.StopTimeout}.")
+    }
+
+    sparkContext.removeSparkListener(tasks)
   }
+}
+
+private[knn] object ServingJob {
+
+  /** How long closing a model waits for its index servers to stop. */
+  val StopTimeout: FiniteDuration = 30.seconds
+}
+
+/** Counts the tasks of the jobs in a job group that have started and not yet ended. A task ends after its thread has
+  * finished running it.
+  *
+  * @param jobGroup
+  *   the job group
+  */
+private[knn] final class ServingTasks(jobGroup: String) extends SparkListener {
+
+  private val stages = ConcurrentHashMap.newKeySet[Int]()
+
+  private val runningTasks = new AtomicInteger()
+
+  def running: Int = runningTasks.get()
+
+  override def onJobStart(jobStart: SparkListenerJobStart): Unit =
+    if (Option(jobStart.properties).exists(_.getProperty("spark.jobGroup.id") == jobGroup)) {
+      jobStart.stageIds.foreach(stages.add)
+    }
+
+  override def onTaskStart(taskStart: SparkListenerTaskStart): Unit =
+    if (stages.contains(taskStart.stageId)) runningTasks.incrementAndGet()
+
+  override def onTaskEnd(taskEnd: SparkListenerTaskEnd): Unit =
+    if (stages.contains(taskEnd.stageId)) runningTasks.decrementAndGet()
 }
 
 /** Contains the core knn search logic
@@ -1178,6 +1227,9 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
 
       val serverRdd = Option(indexRdd.getResourceProfile()).fold(servingRdd)(servingRdd.withResources)
 
+      val tasks = new ServingTasks(jobGroup)
+      sparkContext.addSparkListener(tasks)
+
       val job = withJobGroup(sparkContext, jobGroup, "job group that holds the indices") {
         serverRdd.countAsync()
       }
@@ -1193,10 +1245,11 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       try {
         val registrations = Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf)
         registered = true
-        registrations -> new ServingJob(sparkContext, jobGroup, job, security)
+        registrations -> new ServingJob(sparkContext, jobGroup, job, security, tasks)
       } finally {
         if (!registered) {
           job.cancel()
+          sparkContext.removeSparkListener(tasks)
         }
       }
 

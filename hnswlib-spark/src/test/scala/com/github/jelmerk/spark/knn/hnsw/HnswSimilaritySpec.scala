@@ -97,6 +97,14 @@ class HnswSimilaritySpec extends AnyWordSpec with SharedSparkContext {
       the[IllegalStateException] thrownBy model.transform(items) should have message "Model is closed."
     }
 
+    "stop the index servers before close returns" in {
+      val items = Seq(InputRow(1000000L, Vectors.dense(0.0110, 0.2341))).toDF()
+
+      hnsw.fit(items).close()
+
+      spark.sparkContext.statusTracker.getActiveStageIds should be(empty)
+    }
+
     "stop the index servers when fit is interrupted while waiting for them to register" in {
       val activeJobs = () => spark.sparkContext.statusTracker.getActiveJobIds()
 
