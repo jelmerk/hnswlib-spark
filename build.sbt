@@ -2,7 +2,7 @@ import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
 
-val hnswLibVersion = "1.2.5"
+val hnswLibVersion = "1.3.0"
 val sparkVersion   = settingKey[String]("Spark version")
 val venvFolder     = settingKey[String]("Venv folder")
 val pythonVersion  = settingKey[String]("Python version")
@@ -260,7 +260,8 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       "org.bouncycastle"      % "bcpkix-jdk18on"       % "1.87",
       "org.apache.spark"     %% "spark-hive"           % sparkVersion.value % Provided,
       "org.apache.spark"     %% "spark-mllib"          % sparkVersion.value % Provided,
-      "org.scalatest"        %% "scalatest"            % "3.2.20"           % Test
+      "org.scalatest"        %% "scalatest"            % "3.2.20"           % Test,
+      "com.github.jbellis"    % "jamm"                 % "0.4.0"            % Test
     )
   )
 

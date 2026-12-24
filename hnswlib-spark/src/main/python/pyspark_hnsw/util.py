@@ -1,13 +1,15 @@
-from typing import Any, Dict, Type, TypeVar
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Type, TypeVar
 
 from py4j.java_gateway import JavaObject
+from pyspark.ml import PipelineModel, Transformer
 from pyspark.mllib.common import inherit_doc
 from pyspark.sql import SparkSession
 
 # noinspection PyProtectedMember
 from pyspark.ml.util import JavaMLReadable, MLReadable, MLReader, _jvm
 
-__all__ = ["HnswLibMLReader", "HnswLibMLReadable"]
+__all__ = ["HnswLibMLReader", "HnswLibMLReadable", "closing_stages"]
 
 RL = TypeVar("RL", bound="MLReadable")
 JR = TypeVar("JR", bound="HnswLibMLReader")
@@ -64,3 +66,33 @@ class HnswLibMLReadable(MLReadable[RL]):
 
 def _without_none(kwargs: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in kwargs.items() if value is not None}
+
+
+@contextmanager
+def closing_stages(model: PipelineModel) -> Iterator[PipelineModel]:
+    """
+    Context manager that closes every stage of a pipeline model that has a close method, including the stages of
+    nested pipeline models. All stages are closed even when closing one of them fails, in which case the first failure
+    is raised.
+    """
+    try:
+        yield model
+    finally:
+        failures = []
+        for stage in _closeable_stages(model.stages):
+            try:
+                stage.close()
+            except Exception as e:
+                failures.append(e)
+        if failures:
+            raise failures[0]
+
+
+def _closeable_stages(stages: List[Transformer]) -> List[Any]:
+    result: List[Any] = []
+    for stage in stages:
+        if isinstance(stage, PipelineModel):
+            result.extend(_closeable_stages(stage.stages))
+        elif callable(getattr(stage, "close", None)):
+            result.append(stage)
+    return result

@@ -19,6 +19,7 @@ import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.index.IndexServerFactory
 import com.github.jelmerk.registration.{PartitionAndReplica, RegistrationServerFactory}
 import com.github.jelmerk.registration.RegistrationClient
+import com.github.jelmerk.spark.quantization.{QuantizerMetadata, Sq8Vector}
 import com.github.jelmerk.spark.util.{IndexFiles, SerializableConfiguration}
 import org.apache.hadoop.fs.Path
 import org.apache.spark.{HashPartitioner, Partitioner, SparkContext, SparkEnv, TaskContext}
@@ -65,7 +66,8 @@ private final case class ModelParameters(
     k: Int,
     queryPartitionsCol: Option[String],
     partitionedByColumn: Option[Boolean],
-    distanceFunction: Option[String]
+    distanceFunction: Option[String],
+    quantizerFingerprint: Option[String] = None
 )
 
 private[knn] trait IndexType {
@@ -257,8 +259,9 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
   protected def validateAndTransformSchema(schema: StructType, identifierDataType: DataType): StructType = {
 
     val distanceType = schema(getFeaturesCol).dataType match {
-      case ArrayType(FloatType, _) => FloatType
-      case _                       => DoubleType
+      case ArrayType(FloatType, _)      => FloatType
+      case t if Sq8Vector.isDataType(t) => FloatType
+      case _                            => DoubleType
     }
 
     val predictionStruct = new StructType()
@@ -409,7 +412,8 @@ private[knn] class KnnModelWriter[
         k = instance.getK,
         queryPartitionsCol = Option(instance.queryPartitionsCol).filter(instance.isSet).map(instance.getOrDefault),
         partitionedByColumn = instance.get(instance.partitionedByColumn),
-        distanceFunction = instance.get(instance.distanceFunction)
+        distanceFunction = instance.get(instance.distanceFunction),
+        quantizerFingerprint = instance.get(instance.quantizerFingerprint)
       )
     )
 
@@ -468,6 +472,13 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
         typedLoad[String, Array[Double], StringDoubleArrayIndexItem, Double](path, metadata)
       case (TypeNames.String, TypeNames.Vector) =>
         typedLoad[String, Vector, StringVectorIndexItem, Double](path, metadata)
+
+      case (TypeNames.Int, TypeNames.Sq8Vector) =>
+        typedLoad[Int, Sq8Vector, IntSq8VectorIndexItem, Float](path, metadata)
+      case (TypeNames.Long, TypeNames.Sq8Vector) =>
+        typedLoad[Long, Sq8Vector, LongSq8VectorIndexItem, Float](path, metadata)
+      case (TypeNames.String, TypeNames.Sq8Vector) =>
+        typedLoad[String, Sq8Vector, StringSq8VectorIndexItem, Float](path, metadata)
       case (identifierType, vectorType) =>
         throw new IllegalStateException(
           s"Cannot create model for identifier type $identifierType and vector type $vectorType."
@@ -528,6 +539,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
 
     params.partitionedByColumn.foreach(model.setPartitionedByColumn)
     params.distanceFunction.foreach(model.setDistanceFunction)
+    params.quantizerFingerprint.foreach(model.setQuantizerFingerprint)
 
     params.queryPartitionsCol
       .fold(model)(model.setQueryPartitionsCol)
@@ -572,6 +584,19 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   final val distanceFunction = new Param[String](this, "distanceFunction", "distance function the index was built with")
 
   private[knn] def setDistanceFunction(value: String): this.type = set(distanceFunction, value)
+
+  /** Param for the fingerprint of the quantizer model that produced the codes in the index. Unset when the index does
+    * not hold codes, or when their column carried no quantizer metadata.
+    *
+    * @group param
+    */
+  final val quantizerFingerprint = new Param[String](
+    this,
+    "quantizerFingerprint",
+    "fingerprint of the quantizer model that produced the codes in the index"
+  )
+
+  private[knn] def setQuantizerFingerprint(value: String): this.type = set(quantizerFingerprint, value)
 
   /** @group setParam */
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
@@ -780,16 +805,33 @@ private[knn] trait KnnModelOps[
   override def transformSchema(schema: StructType): StructType = {
     val expectedVectorType = typeDescription[TVector]
     val actualVectorType   = schema(getFeaturesCol).dataType match {
-      case ArrayType(FloatType, _)  => TypeNames.FloatArray
-      case ArrayType(DoubleType, _) => TypeNames.DoubleArray
-      case VectorType               => TypeNames.Vector
-      case other                    => other.simpleString
+      case ArrayType(FloatType, _)      => TypeNames.FloatArray
+      case ArrayType(DoubleType, _)     => TypeNames.DoubleArray
+      case VectorType                   => TypeNames.Vector
+      case t if Sq8Vector.isDataType(t) => TypeNames.Sq8Vector
+      case other                        => other.simpleString
     }
 
     if (actualVectorType != expectedVectorType) {
       throw new IllegalArgumentException(
         s"Column $getFeaturesCol is of type $actualVectorType but the index holds vectors of type $expectedVectorType."
       )
+    }
+
+    if (actualVectorType == TypeNames.Sq8Vector) {
+      val queryFingerprint = QuantizerMetadata.fromMetadata(schema(getFeaturesCol).metadata).map(_.fingerprint)
+      (get(quantizerFingerprint), queryFingerprint) match {
+        case (Some(expected), Some(actual)) if expected != actual =>
+          throw new IllegalArgumentException(
+            s"Column $getFeaturesCol was produced by a different quantizer model than the codes in the index."
+          )
+        case (Some(_), Some(_)) =>
+        case _                  =>
+          logWarning(
+            s"Cannot check that the codes in column $getFeaturesCol come from the quantizer model the index was " +
+              "built with, because the column or the model carries no quantizer metadata."
+          )
+      }
     }
 
     val idDataType = ScalaReflection.encoderFor[TId].dataType
@@ -865,16 +907,34 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       case (StringType, ArrayType(DoubleType, _)) =>
         typedFit[String, Array[Double], StringDoubleArrayIndexItem, Double](dataset)
       case (StringType, VectorType) => typedFit[String, Vector, StringVectorIndexItem, Double](dataset)
-      case _                        =>
+      case (IntegerType, t) if Sq8Vector.isDataType(t) =>
+        typedFit[Int, Sq8Vector, IntSq8VectorIndexItem, Float](dataset)
+      case (LongType, t) if Sq8Vector.isDataType(t) =>
+        typedFit[Long, Sq8Vector, LongSq8VectorIndexItem, Float](dataset)
+      case (StringType, t) if Sq8Vector.isDataType(t) =>
+        typedFit[String, Sq8Vector, StringSq8VectorIndexItem, Float](dataset)
+      case _ =>
         throw new IllegalArgumentException(
           "Cannot create index for items with identifier of type " +
             s"${identifierType.simpleString} and vector of type ${vectorType.simpleString}. " +
-            "Supported identifiers are string, int, long and string. Supported vectors are array<float>, array<double> and vector "
+            "Supported identifiers are string, int, long and string. " +
+            "Supported vectors are array<float>, array<double>, vector and sq8 codes."
         )
     }
 
-    copyValues(model).setPartitionedByColumn(isDefined(partitionCol)).setDistanceFunction(getDistanceFunction)
+    val quantizerFingerprintOption = QuantizerMetadata
+      .fromMetadata(dataset.schema(getFeaturesCol).metadata)
+      .map(_.fingerprint)
+      .orElse(initialModelMetadataOption(dataset.sparkSession).flatMap(_.paramMap.quantizerFingerprint))
+
+    val configured =
+      copyValues(model).setPartitionedByColumn(isDefined(partitionCol)).setDistanceFunction(getDistanceFunction)
+
+    quantizerFingerprintOption.fold(configured)(configured.setQuantizerFingerprint)
   }
+
+  private def initialModelMetadataOption(spark: SparkSession): Option[ModelMetaData] =
+    Option(initialModelPath).filter(isSet).map(getOrDefault).map(ModelMetaData.load(_, spark))
 
   override def transformSchema(schema: StructType): StructType =
     validateAndTransformSchema(schema, schema(getIdentifierCol).dataType)
@@ -896,6 +956,10 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
     val sc           = dataset.sparkSession
     val sparkContext = sc.sparkContext
+
+    if (!isSet(initialModelPath) || isSet(distanceFunction)) {
+      distanceFunctionFactory(getDistanceFunction)
+    }
 
     val partitionedIndexItems = partitionIndexDataset[TItem](dataset)
 
@@ -925,6 +989,14 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
             "The initial model was partitioned by identifier, so partitionCol must not be set."
           )
         }
+      }
+
+      val datasetFingerprint =
+        QuantizerMetadata.fromMetadata(dataset.schema(getFeaturesCol).metadata).map(_.fingerprint)
+      if (metadata.paramMap.quantizerFingerprint.exists(initial => datasetFingerprint.exists(_ != initial))) {
+        throw new IllegalArgumentException(
+          s"Column $getFeaturesCol was produced by a different quantizer model than the codes in the initial model."
+        )
       }
 
       metadata.paramMap.distanceFunction

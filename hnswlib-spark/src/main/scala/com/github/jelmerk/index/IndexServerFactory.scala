@@ -87,6 +87,7 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
     case Vector.Value.DoubleArrayVector(v) => v.values.length
     case Vector.Value.DenseVector(v)       => v.values.length
     case Vector.Value.SparseVector(v)      => v.size
+    case Vector.Value.QuantizedVector(v)   => v.code.size()
     case Vector.Value.Empty                => 0
   }
 

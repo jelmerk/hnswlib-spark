@@ -6,6 +6,8 @@ import scala.language.implicitConversions
 import scala.reflect.runtime.universe._
 import scala.util.Try
 
+import com.github.jelmerk.hnswlib.core.Accountable
+import com.github.jelmerk.hnswlib.core.util.RamUsage
 import com.github.jelmerk.hnswlib.jdk17.Jdk17DistanceFunctions
 import com.github.jelmerk.hnswlib.scala.{
   doubleCanberraDistance,
@@ -21,10 +23,10 @@ import com.github.jelmerk.hnswlib.scala.{
   ObjectSerializer
 }
 import com.github.jelmerk.hnswlib.scala.jdk17DistanceFunctions.{
-  vectorFloat128CanberraDistance,
-  vectorFloat128EuclideanDistance,
-  vectorFloat128InnerProduct,
-  vectorFloat128ManhattanDistance
+  vectorFloatCanberraDistance,
+  vectorFloatEuclideanDistance,
+  vectorFloatInnerProduct,
+  vectorFloatManhattanDistance
 }
 import com.github.jelmerk.index.{
   DenseVector,
@@ -34,14 +36,18 @@ import com.github.jelmerk.index.{
   Id => GrpcId,
   IndexClientFactory,
   IndexServerFactory,
+  QuantizedVector,
   SparseVector,
   Vector => GrpcVector
 }
 import com.github.jelmerk.spark.linalg.functions.{
   DoubleArrayDistanceFunctions,
   FloatArrayDistanceFunctions,
+  Sq8VectorDistanceFunctions,
   VectorDistanceFunctions
 }
+import com.github.jelmerk.spark.quantization.Sq8Vector
+import com.google.protobuf.ByteString
 import org.apache.spark.ml.linalg.{DenseVector => SparkDenseVector, SparseVector => SparkSparseVector, Vector, Vectors}
 import org.apache.spark.sql.Row
 
@@ -66,6 +72,7 @@ package object knn {
     val FloatArray  = "float_array"
     val DoubleArray = "double_array"
     val Vector      = "vector"
+    val Sq8Vector   = "sq8_vector"
     val Unknown     = "unknown"
   }
 
@@ -76,48 +83,88 @@ package object knn {
     case t if t =:= typeOf[Array[Float]]  => TypeNames.FloatArray
     case t if t =:= typeOf[Array[Double]] => TypeNames.DoubleArray
     case t if t =:= typeOf[Vector]        => TypeNames.Vector
+    case t if t =:= typeOf[Sq8Vector]     => TypeNames.Sq8Vector
     case _                                => TypeNames.Unknown
   }
 
+  /** An index item that reports the heap memory it uses, counting a numeric identifier as the primitive field it is. */
+  private[knn] trait AccountableIndexItem[TId, TVector] extends Item[TId, TVector] with Accountable {
+
+    override def ramBytesUsed(): Long =
+      RamUsage.shallowSizeOfInstance(getClass) + identifierRamBytes(id) + vectorRamBytes(vector)
+  }
+
+  private def identifierRamBytes(id: Any): Long = id match {
+    case s: String => RamUsage.sizeOfKnownObject(s)
+    case _         => 0L
+  }
+
+  private def vectorRamBytes(vector: Any): Long = vector match {
+    case v: SparkDenseVector =>
+      RamUsage.shallowSizeOfInstance(classOf[SparkDenseVector]) + RamUsage.sizeOfKnownObject(v.values)
+    case v: SparkSparseVector =>
+      RamUsage.shallowSizeOfInstance(classOf[SparkSparseVector]) + RamUsage.sizeOfKnownObject(v.indices) +
+      RamUsage.sizeOfKnownObject(v.values)
+    case v => RamUsage.sizeOfKnownObject(v)
+  }
+
   final private[knn] case class IntDoubleArrayIndexItem(id: Int, vector: Array[Double])
-      extends Item[Int, Array[Double]] {
+      extends AccountableIndexItem[Int, Array[Double]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class LongDoubleArrayIndexItem(id: Long, vector: Array[Double])
-      extends Item[Long, Array[Double]] {
+      extends AccountableIndexItem[Long, Array[Double]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class StringDoubleArrayIndexItem(id: String, vector: Array[Double])
-      extends Item[String, Array[Double]] {
+      extends AccountableIndexItem[String, Array[Double]] {
     override def dimensions: Int = vector.length
   }
 
-  final private[knn] case class IntFloatArrayIndexItem(id: Int, vector: Array[Float]) extends Item[Int, Array[Float]] {
+  final private[knn] case class IntFloatArrayIndexItem(id: Int, vector: Array[Float])
+      extends AccountableIndexItem[Int, Array[Float]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class LongFloatArrayIndexItem(id: Long, vector: Array[Float])
-      extends Item[Long, Array[Float]] {
+      extends AccountableIndexItem[Long, Array[Float]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class StringFloatArrayIndexItem(id: String, vector: Array[Float])
-      extends Item[String, Array[Float]] {
+      extends AccountableIndexItem[String, Array[Float]] {
     override def dimensions: Int = vector.length
   }
 
-  final private[knn] case class IntVectorIndexItem(id: Int, vector: Vector) extends Item[Int, Vector] {
+  final private[knn] case class IntVectorIndexItem(id: Int, vector: Vector) extends AccountableIndexItem[Int, Vector] {
     override def dimensions: Int = vector.size
   }
 
-  final private[knn] case class LongVectorIndexItem(id: Long, vector: Vector) extends Item[Long, Vector] {
+  final private[knn] case class LongVectorIndexItem(id: Long, vector: Vector)
+      extends AccountableIndexItem[Long, Vector] {
     override def dimensions: Int = vector.size
   }
 
-  final private[knn] case class StringVectorIndexItem(id: String, vector: Vector) extends Item[String, Vector] {
+  final private[knn] case class StringVectorIndexItem(id: String, vector: Vector)
+      extends AccountableIndexItem[String, Vector] {
     override def dimensions: Int = vector.size
+  }
+
+  final private[knn] case class IntSq8VectorIndexItem(id: Int, vector: Sq8Vector)
+      extends AccountableIndexItem[Int, Sq8Vector] {
+    override def dimensions: Int = vector.code.length
+  }
+
+  final private[knn] case class LongSq8VectorIndexItem(id: Long, vector: Sq8Vector)
+      extends AccountableIndexItem[Long, Sq8Vector] {
+    override def dimensions: Int = vector.code.length
+  }
+
+  final private[knn] case class StringSq8VectorIndexItem(id: String, vector: Sq8Vector)
+      extends AccountableIndexItem[String, Sq8Vector] {
+    override def dimensions: Int = vector.code.length
   }
 
   private[knn] implicit object StringSerializer extends ObjectSerializer[String] {
@@ -213,6 +260,51 @@ package object knn {
         Vectors.sparse(size, indices, values)
       }
     }
+  }
+
+  private[knn] implicit object Sq8VectorSerializer extends ObjectSerializer[Sq8Vector] {
+    override def write(item: Sq8Vector, out: ObjectOutput): Unit = {
+      out.writeInt(item.code.length)
+      out.write(item.code)
+      out.writeFloat(item.scale)
+      out.writeFloat(item.correction)
+    }
+
+    override def read(in: ObjectInput): Sq8Vector = {
+      val code = Array.ofDim[Byte](in.readInt())
+      in.readFully(code)
+      Sq8Vector(code, in.readFloat(), in.readFloat())
+    }
+  }
+
+  private[knn] implicit object IntSq8VectorIndexItemSerializer extends ObjectSerializer[IntSq8VectorIndexItem] {
+    override def write(item: IntSq8VectorIndexItem, out: ObjectOutput): Unit = {
+      IntSerializer.write(item.id, out)
+      Sq8VectorSerializer.write(item.vector, out)
+    }
+
+    override def read(in: ObjectInput): IntSq8VectorIndexItem =
+      IntSq8VectorIndexItem(IntSerializer.read(in), Sq8VectorSerializer.read(in))
+  }
+
+  private[knn] implicit object LongSq8VectorIndexItemSerializer extends ObjectSerializer[LongSq8VectorIndexItem] {
+    override def write(item: LongSq8VectorIndexItem, out: ObjectOutput): Unit = {
+      LongSerializer.write(item.id, out)
+      Sq8VectorSerializer.write(item.vector, out)
+    }
+
+    override def read(in: ObjectInput): LongSq8VectorIndexItem =
+      LongSq8VectorIndexItem(LongSerializer.read(in), Sq8VectorSerializer.read(in))
+  }
+
+  private[knn] implicit object StringSq8VectorIndexItemSerializer extends ObjectSerializer[StringSq8VectorIndexItem] {
+    override def write(item: StringSq8VectorIndexItem, out: ObjectOutput): Unit = {
+      StringSerializer.write(item.id, out)
+      Sq8VectorSerializer.write(item.vector, out)
+    }
+
+    override def read(in: ObjectInput): StringSq8VectorIndexItem =
+      StringSq8VectorIndexItem(StringSerializer.read(in), Sq8VectorSerializer.read(in))
   }
 
   private[knn] implicit object IntVectorIndexItemSerializer extends ObjectSerializer[IntVectorIndexItem] {
@@ -396,6 +488,27 @@ package object knn {
         DoubleDistance
       )
 
+  private[knn] implicit object IntSq8VectorIndexServerFactory
+      extends IndexServerFactory[Int, Sq8Vector, IntSq8VectorIndexItem, Float](
+        Sq8VectorCodec,
+        IntIdCodec,
+        FloatDistance
+      )
+
+  private[knn] implicit object LongSq8VectorIndexServerFactory
+      extends IndexServerFactory[Long, Sq8Vector, LongSq8VectorIndexItem, Float](
+        Sq8VectorCodec,
+        LongIdCodec,
+        FloatDistance
+      )
+
+  private[knn] implicit object StringSq8VectorIndexServerFactory
+      extends IndexServerFactory[String, Sq8Vector, StringSq8VectorIndexItem, Float](
+        Sq8VectorCodec,
+        StringIdCodec,
+        FloatDistance
+      )
+
   private[knn] implicit object IntVectorIndexClientFactory
       extends IndexClientFactory[Int, Vector, Double](
         convertVector,
@@ -459,6 +572,27 @@ package object knn {
         DoubleDistance
       )
 
+  private[knn] implicit object IntSq8VectorIndexClientFactory
+      extends IndexClientFactory[Int, Sq8Vector, Float](
+        convertSq8Vector,
+        IntIdCodec,
+        FloatDistance
+      )
+
+  private[knn] implicit object LongSq8VectorIndexClientFactory
+      extends IndexClientFactory[Long, Sq8Vector, Float](
+        convertSq8Vector,
+        LongIdCodec,
+        FloatDistance
+      )
+
+  private[knn] implicit object StringSq8VectorIndexClientFactory
+      extends IndexClientFactory[String, Sq8Vector, Float](
+        convertSq8Vector,
+        StringIdCodec,
+        FloatDistance
+      )
+
   private[knn] def convertFloatArray(column: String, row: Row): GrpcVector =
     GrpcVector(GrpcVector.Value.FloatArrayVector(FloatArrayVector(row.getAs[Seq[Float]](column).toArray)))
 
@@ -468,6 +602,11 @@ package object knn {
   private[knn] def convertVector(column: String, row: Row): GrpcVector = row.getAs[Vector](column) match {
     case v: SparkDenseVector  => GrpcVector(GrpcVector.Value.DenseVector(DenseVector(v.values)))
     case v: SparkSparseVector => GrpcVector(GrpcVector.Value.SparseVector(SparseVector(v.size, v.indices, v.values)))
+  }
+
+  private[knn] def convertSq8Vector(column: String, row: Row): GrpcVector = {
+    val struct = row.getAs[Row](column)
+    Sq8VectorCodec.encode(Sq8Vector(struct.getAs[Array[Byte]](0), struct.getFloat(1), struct.getFloat(2)))
   }
 
   private[jelmerk] trait Codec[A, B] extends Serializable {
@@ -527,6 +666,19 @@ package object knn {
       }
   }
 
+  private[knn] object Sq8VectorCodec extends Codec[Sq8Vector, GrpcVector] {
+
+    override def encode(a: Sq8Vector): GrpcVector =
+      GrpcVector(
+        GrpcVector.Value.QuantizedVector(QuantizedVector(ByteString.copyFrom(a.code), Array(a.scale, a.correction)))
+      )
+
+    override def decode(b: GrpcVector): Sq8Vector = {
+      val v = b.getQuantizedVector
+      Sq8Vector(v.code.toByteArray, v.factors(0), v.factors(1))
+    }
+  }
+
   private[knn] object FloatDistance extends Codec[Float, Distance] {
     override def encode(a: Float): Distance = Distance(Distance.Value.FloatDistance(a))
 
@@ -543,16 +695,16 @@ package object knn {
     (name, vectorApiAvailable) match {
       case (DistanceFunctionNames.BrayCurtis, true)   => FloatArrayDistanceFunctions.vectorApiBrayCurtisDistance
       case (DistanceFunctionNames.BrayCurtis, _)      => FloatArrayDistanceFunctions.brayCurtisDistance
-      case (DistanceFunctionNames.Canberra, true)     => vectorFloat128CanberraDistance
+      case (DistanceFunctionNames.Canberra, true)     => vectorFloatCanberraDistance
       case (DistanceFunctionNames.Canberra, _)        => floatCanberraDistance
       case (DistanceFunctionNames.Correlation, _)     => FloatArrayDistanceFunctions.correlationDistance
       case (DistanceFunctionNames.Cosine, true)       => FloatArrayDistanceFunctions.vectorApiCosineDistance
       case (DistanceFunctionNames.Cosine, _)          => FloatArrayDistanceFunctions.cosineDistance
-      case (DistanceFunctionNames.Euclidean, true)    => vectorFloat128EuclideanDistance
+      case (DistanceFunctionNames.Euclidean, true)    => vectorFloatEuclideanDistance
       case (DistanceFunctionNames.Euclidean, _)       => floatEuclideanDistance
-      case (DistanceFunctionNames.InnerProduct, true) => vectorFloat128InnerProduct
+      case (DistanceFunctionNames.InnerProduct, true) => vectorFloatInnerProduct
       case (DistanceFunctionNames.InnerProduct, _)    => floatInnerProduct
-      case (DistanceFunctionNames.Manhattan, true)    => vectorFloat128ManhattanDistance
+      case (DistanceFunctionNames.Manhattan, true)    => vectorFloatManhattanDistance
       case (DistanceFunctionNames.Manhattan, _)       => floatManhattanDistance
       case (value, _)                                 => userDistanceFunction(value)
     }
@@ -580,9 +732,27 @@ package object knn {
     case value                              => userDistanceFunction(value)
   }
 
+  implicit private[knn] def sq8VectorDistanceFunction(name: String): DistanceFunction[Sq8Vector, Float] =
+    (name, vectorApiAvailable) match {
+      case (DistanceFunctionNames.Euclidean, true)    => Sq8VectorDistanceFunctions.vectorApiEuclideanDistance
+      case (DistanceFunctionNames.Euclidean, _)       => Sq8VectorDistanceFunctions.euclideanDistance
+      case (DistanceFunctionNames.InnerProduct, true) => Sq8VectorDistanceFunctions.vectorApiInnerProduct
+      case (DistanceFunctionNames.InnerProduct, _)    => Sq8VectorDistanceFunctions.innerProduct
+      case (DistanceFunctionNames.Cosine, _)          =>
+        throw new IllegalArgumentException(
+          s"Distance function ${DistanceFunctionNames.Cosine} cannot be used with quantized vectors. " +
+            s"Normalize the vectors with Normalizer before quantizing them and use ${DistanceFunctionNames.InnerProduct}."
+        )
+      case (value, _) =>
+        throw new IllegalArgumentException(
+          s"Distance function $value cannot be used with quantized vectors, " +
+            s"use ${DistanceFunctionNames.Euclidean} or ${DistanceFunctionNames.InnerProduct}."
+        )
+    }
+
   @SuppressWarnings(Array("CatchThrowable"))
   private def vectorApiAvailable: Boolean = try {
-    val _ = Jdk17DistanceFunctions.VECTOR_FLOAT_128_COSINE_DISTANCE
+    val _ = Jdk17DistanceFunctions.VECTOR_FLOAT_COSINE_DISTANCE
     true
   } catch {
     case _: Throwable => false

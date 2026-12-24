@@ -1,0 +1,15 @@
+[project]
+name = "hnswlib-examples-pyspark-quantization"
+version = "0.1.0"
+description = "Builds and compares a quantized and an unquantized hnswlib-spark index on a laptop"
+requires-python = "==3.11.*"
+dependencies = [
+    "pyspark[ml]==3.5.4",
+    "hnswlib-spark",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+hnswlib-spark = { path = "../../hnswlib-spark", editable = true }

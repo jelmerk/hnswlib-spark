@@ -12,6 +12,8 @@ metals.sbt
 # output folders
 target/
 dist/
+hnswlib-spark/build/
+*.egg-info/
 
 # MacOS
 .DS_Store

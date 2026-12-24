@@ -45,6 +45,7 @@ message Vector {
     DoubleArrayVector double_array_vector = 2;
     SparseVector sparse_vector = 3;
     DenseVector dense_vector = 4;
+    QuantizedVector quantized_vector = 5;
   }
 }
 
@@ -64,6 +65,11 @@ message SparseVector {
 
 message DenseVector {
   repeated double values = 1 [(scalapb.field).collection_type="Array"];
+}
+
+message QuantizedVector {
+  bytes code = 1;
+  repeated float factors = 2 [(scalapb.field).collection_type="Array"];
 }
 
 message SaveIndexRequest {
