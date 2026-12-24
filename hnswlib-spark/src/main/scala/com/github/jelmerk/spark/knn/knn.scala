@@ -6,6 +6,8 @@ import scala.language.implicitConversions
 import scala.reflect.runtime.universe._
 import scala.util.Try
 
+import com.github.jelmerk.hnswlib.core.Accountable
+import com.github.jelmerk.hnswlib.core.util.RamUsage
 import com.github.jelmerk.hnswlib.jdk17.Jdk17DistanceFunctions
 import com.github.jelmerk.hnswlib.scala.{
   doubleCanberraDistance,
@@ -88,57 +90,83 @@ package object knn {
     case _                                => TypeNames.Unknown
   }
 
+  /** An index item that reports the heap memory it uses, counting a numeric identifier as the primitive field it is. */
+  private[knn] trait AccountableIndexItem[TId, TVector] extends Item[TId, TVector] with Accountable {
+
+    override def ramBytesUsed(): Long =
+      RamUsage.shallowSizeOfInstance(getClass) + identifierRamBytes(id) + vectorRamBytes(vector)
+  }
+
+  private def identifierRamBytes(id: Any): Long = id match {
+    case s: String => RamUsage.sizeOfKnownObject(s)
+    case _         => 0L
+  }
+
+  private def vectorRamBytes(vector: Any): Long = vector match {
+    case v: SparkDenseVector =>
+      RamUsage.shallowSizeOfInstance(classOf[SparkDenseVector]) + RamUsage.sizeOfKnownObject(v.values)
+    case v: SparkSparseVector =>
+      RamUsage.shallowSizeOfInstance(classOf[SparkSparseVector]) + RamUsage.sizeOfKnownObject(v.indices) +
+      RamUsage.sizeOfKnownObject(v.values)
+    case v => RamUsage.sizeOfKnownObject(v)
+  }
+
   final private[knn] case class IntDoubleArrayIndexItem(id: Int, vector: Array[Double])
-      extends Item[Int, Array[Double]] {
+      extends AccountableIndexItem[Int, Array[Double]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class LongDoubleArrayIndexItem(id: Long, vector: Array[Double])
-      extends Item[Long, Array[Double]] {
+      extends AccountableIndexItem[Long, Array[Double]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class StringDoubleArrayIndexItem(id: String, vector: Array[Double])
-      extends Item[String, Array[Double]] {
+      extends AccountableIndexItem[String, Array[Double]] {
     override def dimensions: Int = vector.length
   }
 
-  final private[knn] case class IntFloatArrayIndexItem(id: Int, vector: Array[Float]) extends Item[Int, Array[Float]] {
+  final private[knn] case class IntFloatArrayIndexItem(id: Int, vector: Array[Float])
+      extends AccountableIndexItem[Int, Array[Float]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class LongFloatArrayIndexItem(id: Long, vector: Array[Float])
-      extends Item[Long, Array[Float]] {
+      extends AccountableIndexItem[Long, Array[Float]] {
     override def dimensions: Int = vector.length
   }
 
   final private[knn] case class StringFloatArrayIndexItem(id: String, vector: Array[Float])
-      extends Item[String, Array[Float]] {
+      extends AccountableIndexItem[String, Array[Float]] {
     override def dimensions: Int = vector.length
   }
 
-  final private[knn] case class IntVectorIndexItem(id: Int, vector: Vector) extends Item[Int, Vector] {
+  final private[knn] case class IntVectorIndexItem(id: Int, vector: Vector) extends AccountableIndexItem[Int, Vector] {
     override def dimensions: Int = vector.size
   }
 
-  final private[knn] case class LongVectorIndexItem(id: Long, vector: Vector) extends Item[Long, Vector] {
+  final private[knn] case class LongVectorIndexItem(id: Long, vector: Vector)
+      extends AccountableIndexItem[Long, Vector] {
     override def dimensions: Int = vector.size
   }
 
-  final private[knn] case class StringVectorIndexItem(id: String, vector: Vector) extends Item[String, Vector] {
+  final private[knn] case class StringVectorIndexItem(id: String, vector: Vector)
+      extends AccountableIndexItem[String, Vector] {
     override def dimensions: Int = vector.size
   }
 
-  final private[knn] case class IntSq8VectorIndexItem(id: Int, vector: Sq8Vector) extends Item[Int, Sq8Vector] {
+  final private[knn] case class IntSq8VectorIndexItem(id: Int, vector: Sq8Vector)
+      extends AccountableIndexItem[Int, Sq8Vector] {
     override def dimensions: Int = vector.code.length
   }
 
-  final private[knn] case class LongSq8VectorIndexItem(id: Long, vector: Sq8Vector) extends Item[Long, Sq8Vector] {
+  final private[knn] case class LongSq8VectorIndexItem(id: Long, vector: Sq8Vector)
+      extends AccountableIndexItem[Long, Sq8Vector] {
     override def dimensions: Int = vector.code.length
   }
 
   final private[knn] case class StringSq8VectorIndexItem(id: String, vector: Sq8Vector)
-      extends Item[String, Sq8Vector] {
+      extends AccountableIndexItem[String, Sq8Vector] {
     override def dimensions: Int = vector.code.length
   }
 

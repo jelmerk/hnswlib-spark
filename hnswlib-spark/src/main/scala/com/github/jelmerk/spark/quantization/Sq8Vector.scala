@@ -1,5 +1,7 @@
 package com.github.jelmerk.spark.quantization
 
+import com.github.jelmerk.hnswlib.core.Accountable
+import com.github.jelmerk.hnswlib.core.util.RamUsage
 import org.apache.spark.sql.types.{BinaryType, DataType, FloatType, StructField, StructType}
 
 /** A vector quantized to one byte per dimension by [[ScalarQuantizerModel]].
@@ -11,9 +13,14 @@ import org.apache.spark.sql.types.{BinaryType, DataType, FloatType, StructField,
   * @param correction
   *   per-vector term of the inner product between two codes
   */
-final case class Sq8Vector(code: Array[Byte], scale: Float, correction: Float)
+final case class Sq8Vector(code: Array[Byte], scale: Float, correction: Float) extends Accountable {
+
+  override def ramBytesUsed(): Long = Sq8Vector.ShallowSize + RamUsage.sizeOfArray(code.length, java.lang.Byte.BYTES)
+}
 
 object Sq8Vector {
+
+  private val ShallowSize = RamUsage.shallowSizeOfInstance(classOf[Sq8Vector])
 
   /** The Spark SQL type of a column of [[Sq8Vector]] values. */
   val dataType: StructType = StructType(
