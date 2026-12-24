@@ -1,7 +1,6 @@
 package com.github.jelmerk.spark.quantization
 
-import com.github.jelmerk.hnswlib.core.quantization.{RandomRotation, ScalarQuantizer => CoreScalarQuantizer}
-import org.apache.spark.broadcast.Broadcast
+import com.github.jelmerk.hnswlib.core.quantization.{ScalarQuantizer => CoreScalarQuantizer}
 import org.apache.spark.ml.{Estimator, Model}
 import org.apache.spark.ml.linalg.{DenseVector, Vector}
 import org.apache.spark.ml.linalg.SQLDataTypes.VectorType
@@ -9,24 +8,12 @@ import org.apache.spark.ml.param._
 import org.apache.spark.ml.param.shared.{HasInputCol, HasOutputCol, HasSeed}
 import org.apache.spark.ml.util.{DefaultParamsReadable, DefaultParamsWritable, Identifiable}
 import org.apache.spark.sql.{Column, DataFrame, Dataset}
-import org.apache.spark.sql.expressions.UserDefinedFunction
 import org.apache.spark.sql.functions.{col, explode, udf}
 import org.apache.spark.sql.types._
 
 /** Params for [[ScalarQuantizer]] and [[ScalarQuantizerModel]]. */
 @SuppressWarnings(Array("CollectionIndexOnNonIndexedSeq"))
-private[quantization] trait ScalarQuantizerParams extends Params with HasInputCol with HasOutputCol with HasSeed {
-
-  /** Param for whether vectors are randomly rotated before they are quantized. Default: true
-    *
-    * @group param
-    */
-  final val rotate = new BooleanParam(this, "rotate", "whether vectors are randomly rotated before they are quantized")
-
-  /** @group getParam */
-  final def getRotate: Boolean = $(rotate)
-
-  setDefault(rotate -> true)
+private[quantization] trait ScalarQuantizerParams extends Params with HasInputCol with HasOutputCol {
 
   /** Validates the input column and appends the output column to the schema. */
   protected def validateAndTransformSchema(schema: StructType): StructType = {
@@ -76,12 +63,12 @@ private[quantization] trait ScalarQuantizerParams extends Params with HasInputCo
 class ScalarQuantizer(override val uid: String)
     extends Estimator[ScalarQuantizerModel]
     with ScalarQuantizerParams
+    with HasSeed
     with DefaultParamsWritable {
 
   def this() = this(Identifiable.randomUID("sq8"))
 
-  /** Param for the share of values that falls within the range, centered on the median. Default: `1 - 1 / (d + 1)` for
-    * vectors with `d` dimensions
+  /** Param for the share of values that falls within the range, centered on the median. Default: 0.9999
     *
     * @group param
     */
@@ -106,16 +93,13 @@ class ScalarQuantizer(override val uid: String)
   /** @group getParam */
   final def getSampleSize: Int = $(sampleSize)
 
-  setDefault(sampleSize -> 25000)
+  setDefault(confidenceInterval -> CoreScalarQuantizer.DEFAULT_CONFIDENCE_INTERVAL, sampleSize -> 25000)
 
   /** @group setParam */
   def setInputCol(value: String): this.type = set(inputCol, value)
 
   /** @group setParam */
   def setOutputCol(value: String): this.type = set(outputCol, value)
-
-  /** @group setParam */
-  def setRotate(value: Boolean): this.type = set(rotate, value)
 
   /** @group setParam */
   def setSeed(value: Long): this.type = set(seed, value)
@@ -137,42 +121,29 @@ class ScalarQuantizer(override val uid: String)
       .map(_.getSeq[Float](0).size)
       .getOrElse(throw new IllegalArgumentException(s"Input column $getInputCol has no vectors."))
 
-    val rotation =
-      if (getRotate) Some(dataset.sparkSession.sparkContext.broadcast(RandomRotation.create(dimensions, getSeed)))
-      else None
+    val lower = (1 - getConfidenceInterval) / 2
+    val upper = 1 - lower
 
-    try {
-      val interval = get(confidenceInterval).getOrElse(1 - 1d / (dimensions + 1))
-      val lower    = (1 - interval) / 2
-      val upper    = 1 - lower
-      val rotated  = rotation.fold(col("values"))(r => rotateValues(r)(col("values")))
+    val count  = values.count()
+    val sample =
+      if (count > getSampleSize) values.sample(withReplacement = false, getSampleSize.toDouble / count, getSeed)
+      else values
 
-      val count  = values.count()
-      val sample =
-        if (count > getSampleSize) values.sample(withReplacement = false, getSampleSize.toDouble / count, getSeed)
-        else values
+    val Array(minimum, maximum) =
+      sample.select(explode(col("values")).as("value")).stat.approxQuantile("value", Array(lower, upper), 0.001)
 
-      val Array(minimum, maximum) =
-        sample.select(explode(rotated).as("value")).stat.approxQuantile("value", Array(lower, upper), 0.001)
-
-      copyValues(
-        new ScalarQuantizerModel(uid)
-          .setMinimum(minimum)
-          .setMaximum(maximum)
-          .setDimensions(dimensions)
-          .setParent(this)
-      )
-    } finally {
-      rotation.foreach(_.destroy())
-    }
+    copyValues(
+      new ScalarQuantizerModel(uid)
+        .setMinimum(minimum)
+        .setMaximum(maximum)
+        .setDimensions(dimensions)
+        .setParent(this)
+    )
   }
 
   override def transformSchema(schema: StructType): StructType = validateAndTransformSchema(schema)
 
   override def copy(extra: ParamMap): ScalarQuantizer = defaultCopy(extra)
-
-  private def rotateValues(rotation: Broadcast[RandomRotation]): UserDefinedFunction =
-    udf((values: Seq[Float]) => rotation.value.rotate(values.toArray))
 }
 
 object ScalarQuantizer extends DefaultParamsReadable[ScalarQuantizer]
@@ -229,7 +200,7 @@ class ScalarQuantizerModel(override val uid: String)
 
   /** Identifies the codes this model produces: two models with the same fingerprint encode vectors the same way. */
   def fingerprint: String =
-    Seq(QuantizerTypes.Sq8, getDimensions, getMinimum, getMaximum, getRotate, getSeed).mkString(":")
+    Seq(QuantizerTypes.Sq8, getDimensions, getMinimum, getMaximum).mkString(":")
 
   /** Encodes a single vector. */
   def encode(vector: Array[Float]): Sq8Vector = ScalarQuantizerModel.encode(quantizer, vector)
@@ -251,12 +222,8 @@ class ScalarQuantizerModel(override val uid: String)
   override def copy(extra: ParamMap): ScalarQuantizerModel =
     copyValues(new ScalarQuantizerModel(uid), extra).setParent(parent)
 
-  @transient private lazy val quantizer: CoreScalarQuantizer = CoreScalarQuantizer.create(
-    getMinimum.toFloat,
-    getMaximum.toFloat,
-    getDimensions,
-    (if (getRotate) Some(RandomRotation.create(getDimensions, getSeed)) else None).orNull
-  )
+  @transient private lazy val quantizer: CoreScalarQuantizer =
+    CoreScalarQuantizer.create(getMinimum.toFloat, getMaximum.toFloat, getDimensions)
 }
 
 object ScalarQuantizerModel extends DefaultParamsReadable[ScalarQuantizerModel] {

@@ -105,7 +105,7 @@ class QuantizedSimilaritySpec extends AnyWordSpec with SharedSparkContext {
 
     "reject queries quantized by a different quantizer model" in {
       val quantizerModel = quantizer.fit(items)
-      val otherModel     = quantizer.copy(ParamMap.empty).setSeed(2L).fit(items)
+      val otherModel     = quantizer.copy(ParamMap.empty).setConfidenceInterval(0.9).fit(items)
 
       withResource(hnsw.fit(quantizerModel.transform(items))) { model =>
         the[IllegalArgumentException] thrownBy model.transform(otherModel.transform(items)) should have message

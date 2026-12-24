@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Optional
 
 from pyspark.ml.param.shared import (
     HasInputCol,
@@ -22,27 +22,10 @@ __all__ = ["ScalarQuantizer", "ScalarQuantizerModel"]
 
 # noinspection PyPep8Naming
 @inherit_doc
-class _ScalarQuantizerParams(HasInputCol, HasOutputCol, HasSeed):
+class _ScalarQuantizerParams(HasInputCol, HasOutputCol):
     """
     Params for :py:class:`ScalarQuantizer` and :py:class:`ScalarQuantizerModel`.
     """
-
-    rotate: Param[bool] = Param(
-        Params._dummy(),
-        "rotate",
-        "whether vectors are randomly rotated before they are quantized",
-        typeConverter=TypeConverters.toBoolean,
-    )
-
-    def __init__(self, *args: Any) -> None:
-        super(_ScalarQuantizerParams, self).__init__(*args)
-        self._setDefault(rotate=True)
-
-    def getRotate(self) -> bool:
-        """
-        Gets the value of rotate or its default value.
-        """
-        return self.getOrDefault(self.rotate)
 
 
 # noinspection PyPep8Naming
@@ -100,6 +83,7 @@ class ScalarQuantizerModel(
 class ScalarQuantizer(
     JavaEstimator[ScalarQuantizerModel],
     _ScalarQuantizerParams,
+    HasSeed,
     JavaMLWritable,
     HnswLibMLReadable["ScalarQuantizer"],
 ):
@@ -129,20 +113,19 @@ class ScalarQuantizer(
         self,
         inputCol: Optional[str] = None,
         outputCol: Optional[str] = None,
-        rotate: bool = True,
-        confidenceInterval: Optional[float] = None,
+        confidenceInterval: float = 0.9999,
         sampleSize: int = 25000,
         seed: Optional[int] = None,
     ):
         super(ScalarQuantizer, self).__init__()
         self._java_obj = self._new_java_obj(self._java_class, self.uid)
-        self._setDefault(sampleSize=25000)
+        self._setDefault(confidenceInterval=0.9999, sampleSize=25000)
         kwargs = self._input_kwargs
         self.setParams(**kwargs)
 
     def getConfidenceInterval(self) -> float:
         """
-        Gets the value of confidenceInterval.
+        Gets the value of confidenceInterval or its default value.
         """
         return self.getOrDefault(self.confidenceInterval)
 
@@ -163,12 +146,6 @@ class ScalarQuantizer(
         Sets the value of :py:attr:`outputCol`.
         """
         return self._set(outputCol=value)
-
-    def setRotate(self, value: bool) -> "ScalarQuantizer":
-        """
-        Sets the value of :py:attr:`rotate`.
-        """
-        return self._set(rotate=value)
 
     def setConfidenceInterval(self, value: float) -> "ScalarQuantizer":
         """
@@ -193,8 +170,7 @@ class ScalarQuantizer(
         self,
         inputCol: Optional[str] = None,
         outputCol: Optional[str] = None,
-        rotate: bool = True,
-        confidenceInterval: Optional[float] = None,
+        confidenceInterval: float = 0.9999,
         sampleSize: int = 25000,
         seed: Optional[int] = None,
     ) -> "ScalarQuantizer":

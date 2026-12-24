@@ -2,7 +2,7 @@ import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
 
-val hnswLibVersion = "1.2.5-1-e00677e8-SNAPSHOT"
+val hnswLibVersion = "1.2.5-3-10a7bebd-SNAPSHOT"
 val sparkVersion   = settingKey[String]("Spark version")
 val venvFolder     = settingKey[String]("Venv folder")
 val pythonVersion  = settingKey[String]("Python version")

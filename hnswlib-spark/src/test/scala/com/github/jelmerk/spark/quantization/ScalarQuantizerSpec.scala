@@ -61,12 +61,8 @@ class ScalarQuantizerSpec extends AnyWordSpec with SharedSparkContext {
 
   "ScalarQuantizer" should {
 
-    "approximate euclidean distances between rotated vectors" in {
+    "approximate euclidean distances" in {
       meanEuclideanError(quantizer.fit(items)) should be < 0.3f
-    }
-
-    "approximate euclidean distances between vectors that are not rotated" in {
-      meanEuclideanError(quantizer.copy(ParamMap.empty).setRotate(false).fit(items)) should be < 0.3f
     }
 
     "approximate euclidean distances closely when the range covers all values" in {
