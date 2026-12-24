@@ -122,6 +122,19 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
     new StructType().add("partitions", ArrayType(IntegerType))
   )
 
+  "IndexClient.topK" should {
+
+    "return the k closest results ordered by distance" in {
+      IndexClient.topK(Seq(1 -> 0.3f, 2 -> 0.1f, 3 -> 0.2f), 2) should be(Seq(2 -> 0.1f, 3 -> 0.2f))
+    }
+
+    "return an identifier found in multiple partitions once with its smallest distance" in {
+      IndexClient.topK(Seq(1 -> 0.3f, 2 -> 0.2f, 1 -> 0.1f, 2 -> 0.4f, 3 -> 0.5f), 2) should be(
+        Seq(1 -> 0.1f, 2 -> 0.2f)
+      )
+    }
+  }
+
   "IndexClient" should {
 
     "fail when the connection to an index server stops responding" in {
