@@ -2,7 +2,7 @@ import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
 
-val hnswLibVersion = "1.2.5-3-10a7bebd-SNAPSHOT"
+val hnswLibVersion = "1.3.0"
 val sparkVersion   = settingKey[String]("Spark version")
 val venvFolder     = settingKey[String]("Venv folder")
 val pythonVersion  = settingKey[String]("Python version")
@@ -83,7 +83,6 @@ ThisBuild / crossScalaVersions := {
 }
 
 ThisBuild / resolvers += "Local Maven Repository" at "file://" + Path.userHome.absolutePath + "/.m2/repository"
-ThisBuild / resolvers += "Sonatype Central snapshots" at "https://central.sonatype.com/repository/maven-snapshots/"
 
 ThisBuild / scapegoatIgnoredFiles := Seq(".*/src_managed/.*")
 

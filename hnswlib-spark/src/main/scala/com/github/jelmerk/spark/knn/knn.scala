@@ -23,10 +23,10 @@ import com.github.jelmerk.hnswlib.scala.{
   ObjectSerializer
 }
 import com.github.jelmerk.hnswlib.scala.jdk17DistanceFunctions.{
-  vectorFloat128CanberraDistance,
-  vectorFloat128EuclideanDistance,
-  vectorFloat128InnerProduct,
-  vectorFloat128ManhattanDistance
+  vectorFloatCanberraDistance,
+  vectorFloatEuclideanDistance,
+  vectorFloatInnerProduct,
+  vectorFloatManhattanDistance
 }
 import com.github.jelmerk.index.{
   DenseVector,
@@ -695,16 +695,16 @@ package object knn {
     (name, vectorApiAvailable) match {
       case (DistanceFunctionNames.BrayCurtis, true)   => FloatArrayDistanceFunctions.vectorApiBrayCurtisDistance
       case (DistanceFunctionNames.BrayCurtis, _)      => FloatArrayDistanceFunctions.brayCurtisDistance
-      case (DistanceFunctionNames.Canberra, true)     => vectorFloat128CanberraDistance
+      case (DistanceFunctionNames.Canberra, true)     => vectorFloatCanberraDistance
       case (DistanceFunctionNames.Canberra, _)        => floatCanberraDistance
       case (DistanceFunctionNames.Correlation, _)     => FloatArrayDistanceFunctions.correlationDistance
       case (DistanceFunctionNames.Cosine, true)       => FloatArrayDistanceFunctions.vectorApiCosineDistance
       case (DistanceFunctionNames.Cosine, _)          => FloatArrayDistanceFunctions.cosineDistance
-      case (DistanceFunctionNames.Euclidean, true)    => vectorFloat128EuclideanDistance
+      case (DistanceFunctionNames.Euclidean, true)    => vectorFloatEuclideanDistance
       case (DistanceFunctionNames.Euclidean, _)       => floatEuclideanDistance
-      case (DistanceFunctionNames.InnerProduct, true) => vectorFloat128InnerProduct
+      case (DistanceFunctionNames.InnerProduct, true) => vectorFloatInnerProduct
       case (DistanceFunctionNames.InnerProduct, _)    => floatInnerProduct
-      case (DistanceFunctionNames.Manhattan, true)    => vectorFloat128ManhattanDistance
+      case (DistanceFunctionNames.Manhattan, true)    => vectorFloatManhattanDistance
       case (DistanceFunctionNames.Manhattan, _)       => floatManhattanDistance
       case (value, _)                                 => userDistanceFunction(value)
     }
@@ -752,7 +752,7 @@ package object knn {
 
   @SuppressWarnings(Array("CatchThrowable"))
   private def vectorApiAvailable: Boolean = try {
-    val _ = Jdk17DistanceFunctions.VECTOR_FLOAT_128_COSINE_DISTANCE
+    val _ = Jdk17DistanceFunctions.VECTOR_FLOAT_COSINE_DISTANCE
     true
   } catch {
     case _: Throwable => false
