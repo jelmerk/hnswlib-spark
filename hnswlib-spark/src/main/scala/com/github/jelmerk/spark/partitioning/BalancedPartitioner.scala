@@ -676,12 +676,13 @@ class BalancedPartitionerModel private[partitioning] (
 
   private[partitioning] def centroidIndex: Index[Int, Array[Double], CentroidItem, Double] = sharedIndex.index
 
-  /** Adds a column with the partitions to search for each query.
+  /** Adds a column with the partitions to search for each row, nearest first, and a column with the nearest of them,
+    * which is the partition of the row when it is an item.
     *
     * @param dataset
-    *   the queries
+    *   the items or queries
     * @return
-    *   the queries with a column named by `queryPartitionsCol`
+    *   the rows with a column named by `queryPartitionsCol` and a column named by `partitionCol`
     */
   override def transform(dataset: Dataset[_]): DataFrame = {
     transformSchema(dataset.schema, logging = true)
@@ -723,38 +724,21 @@ class BalancedPartitionerModel private[partitioning] (
         .toSeq
     }
 
-    dataset.withColumn(getQueryPartitionsCol, route.asNonNullable()(col(getFeaturesCol)))
+    val nearestPartition = udf { partitions: Seq[Int] =>
+      partitions.headOption.getOrElse(throw new IllegalStateException("The centroid index is empty."))
+    }.asNonNullable()
+
+    dataset
+      .withColumn(getQueryPartitionsCol, route.asNonNullable()(col(getFeaturesCol)))
+      .withColumn(getPartitionCol, nearestPartition(col(getQueryPartitionsCol)))
   }
 
   override def transformSchema(schema: StructType): StructType =
-    addColumn(schema, getQueryPartitionsCol, ArrayType(IntegerType, containsNull = false))
-
-  /** Adds a column with the partition of each item.
-    *
-    * @param dataset
-    *   the items
-    * @return
-    *   the items with a column named by `partitionCol`
-    */
-  def assignItems(dataset: Dataset[_]): DataFrame = {
-    addColumn(dataset.schema, getPartitionCol, IntegerType)
-
-    val index      = sharedIndex.broadcast
-    val partitions = clusterPartitions
-    val spherical  = isSpherical
-
-    val featuresType = dataset.schema(getFeaturesCol).dataType
-    val assign       = VectorExtraction.vectorUdf(featuresType, getFeaturesCol, sharedIndex.dimensions) { vector =>
-      val item = if (spherical) Centroids.normalize(vector) else vector
-      index.value
-        .findNearest(item, 1)
-        .map(result => partitions(result.item().id))
-        .headOption
-        .getOrElse(throw new IllegalStateException("The centroid index is empty."))
-    }
-
-    dataset.withColumn(getPartitionCol, assign.asNonNullable()(col(getFeaturesCol)))
-  }
+    addColumn(
+      addColumn(schema, getQueryPartitionsCol, ArrayType(IntegerType, containsNull = false)),
+      getPartitionCol,
+      IntegerType
+    )
 
   /** Returns the number of items and fine clusters in each partition, as counted when the partitioner was fitted. */
   def partitionSizes(): DataFrame = {

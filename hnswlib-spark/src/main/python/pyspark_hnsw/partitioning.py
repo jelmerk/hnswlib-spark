@@ -282,7 +282,8 @@ class BalancedPartitionerModel(
     HnswLibMLReadable["BalancedPartitionerModel"],
 ):
     """
-    Model fitted by :py:class:`BalancedPartitioner`. Its transform method adds the partitions to search to each query.
+    Model fitted by :py:class:`BalancedPartitioner`. Its transform method adds the partitions to search to each row,
+    nearest first, and the nearest of them, which is the partition of the row when it is an item.
     """
 
     _java_class = "com.github.jelmerk.spark.partitioning.BalancedPartitionerModel"
@@ -294,14 +295,6 @@ class BalancedPartitionerModel(
         """
         assert self._java_obj is not None
         return self._call_java("numPartitions")
-
-    def assignItems(self, dataset: DataFrame) -> DataFrame:
-        """
-        Adds a column with the partition of each item.
-        """
-        assert self._java_obj is not None
-        self._transfer_params_to_java()
-        return self._call_java("assignItems", dataset)
 
     def partitionSizes(self) -> DataFrame:
         """

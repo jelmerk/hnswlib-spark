@@ -1,12 +1,15 @@
 import random
 from pathlib import Path
 
+from pyspark.ml import Pipeline, PipelineModel
 from pyspark.ml.linalg import Vectors
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from pyspark_hnsw.knn import HnswSimilarity
 from pyspark_hnsw.partitioning import BalancedPartitioner, BalancedPartitionerModel
+from pyspark_hnsw.quantization import ScalarQuantizer
+from pyspark_hnsw.util import closing_stages
 
 
 def items(spark: SparkSession) -> DataFrame:
@@ -28,13 +31,13 @@ def partitioner() -> BalancedPartitioner:
     )
 
 
-def test_assign_items_and_route_queries(spark: SparkSession) -> None:
+def test_partition_items_and_route_queries(spark: SparkSession) -> None:
     df = items(spark)
     model = partitioner().fit(df)
 
     counts = {
         row["partition"]: row["count"]
-        for row in model.assignItems(df).groupBy("partition").count().collect()
+        for row in model.transform(df).groupBy("partition").count().collect()
     }
     assert set(counts) == {0, 1}
     assert max(counts.values()) <= 210
@@ -47,11 +50,11 @@ def test_assign_items_and_route_queries(spark: SparkSession) -> None:
     assert model.numPartitions == 2
 
 
-def test_assign_items_uses_params_set_on_the_model(spark: SparkSession) -> None:
+def test_transform_uses_params_set_on_the_model(spark: SparkSession) -> None:
     df = items(spark)
     model = partitioner().fit(df)
 
-    assigned = model.setFeaturesCol("vector").setPartitionCol("shard").assignItems(
+    assigned = model.setFeaturesCol("vector").setPartitionCol("shard").transform(
         df.withColumnRenamed("features", "vector")
     )
     assert "shard" in assigned.columns
@@ -82,7 +85,7 @@ def test_partitions_can_be_used_by_hnsw(spark: SparkSession) -> None:
         queryPartitionsCol="partitions",
     )
 
-    with hnsw.fit(model.assignItems(df)) as index:
+    with hnsw.fit(model.transform(df)) as index:
         result = index.transform(model.transform(df.limit(5)))
         assert result.where(F.size("prediction") != 5).count() == 0
 
@@ -93,7 +96,7 @@ def test_two_level_clustering_and_centroid_index(spark: SparkSession) -> None:
         partitioner().setTwoLevelThreshold(4).setCentroidIndexThreshold(8).fit(df)
     )
 
-    counts = model.assignItems(df).groupBy("partition").count().collect()
+    counts = model.transform(df).groupBy("partition").count().collect()
     assert max(row["count"] for row in counts) <= 210
     assert model.transform(df).where(F.size("partitions") == 0).count() == 0
 
@@ -109,6 +112,40 @@ def test_save_and_load(spark: SparkSession, tmp_path: Path) -> None:
     assert loaded.getNumProbe() == 2
     assert loaded.getDistanceFunction() == "euclidean"
     assert (
-        loaded.assignItems(df).select("partition").collect()
-        == model.assignItems(df).select("partition").collect()
+        loaded.transform(df).select("partition").collect()
+        == model.transform(df).select("partition").collect()
     )
+
+
+def test_pipeline_with_quantizer_and_index(spark: SparkSession, tmp_path: Path) -> None:
+    df = items(spark)
+    pipeline = Pipeline(
+        stages=[
+            partitioner(),
+            ScalarQuantizer(inputCol="features", outputCol="quantized"),
+            HnswSimilarity(
+                identifierCol="id",
+                featuresCol="quantized",
+                distanceFunction="euclidean",
+                partitionCol="partition",
+                queryPartitionsCol="partitions",
+                numPartitions=2,
+                numThreads=1,
+                k=3,
+            ),
+        ]
+    )
+    queries = df.where(F.col("id") < 20)
+
+    model = pipeline.fit(df)
+    with closing_stages(model):
+        rows = model.transform(queries).select("id", "prediction.neighbor").collect()
+        model.write().overwrite().save(tmp_path.as_posix())
+
+    assert len(rows) == 20
+    assert all(row["neighbor"][0] == row["id"] for row in rows)
+
+    loaded = PipelineModel.load(tmp_path.as_posix())
+    with closing_stages(loaded):
+        assert isinstance(loaded.stages[0], BalancedPartitionerModel)
+        assert loaded.transform(queries).count() == 20

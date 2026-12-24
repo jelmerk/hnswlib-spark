@@ -35,7 +35,7 @@ def main(spark: SparkSession):
 
     if args.partitioner:
         hnsw.setPartitionCol("partition")
-        items = BalancedPartitionerModel.load(args.partitioner).assignItems(items)
+        items = BalancedPartitionerModel.load(args.partitioner).transform(items)
 
     start = time.monotonic()
     with hnsw.fit(items) as model:

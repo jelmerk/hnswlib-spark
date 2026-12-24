@@ -88,7 +88,7 @@ def main(spark: SparkSession):
         no_new_items = spark.read.table(args.vectors).limit(0)
         if partitioner:
             hnsw.setPartitionCol("partition")
-            no_new_items = partitioner.assignItems(no_new_items)
+            no_new_items = partitioner.transform(no_new_items)
 
         with hnsw.fit(no_new_items) as model:
             search(model, queries.limit(10))

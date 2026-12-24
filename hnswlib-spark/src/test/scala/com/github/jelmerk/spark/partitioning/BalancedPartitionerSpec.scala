@@ -8,8 +8,11 @@ import com.github.jelmerk.TestHelpers._
 import com.github.jelmerk.hnswlib.scala.doubleEuclideanDistance
 import com.github.jelmerk.hnswlib.scala.hnsw.HnswIndex
 import com.github.jelmerk.spark.SharedSparkContext
-import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
+import com.github.jelmerk.spark.knn.hnsw.{HnswSimilarity, HnswSimilarityModel}
+import com.github.jelmerk.spark.quantization.ScalarQuantizer
+import com.github.jelmerk.spark.util.PipelineModels
 import org.apache.spark.SparkConf
+import org.apache.spark.ml.{Pipeline, PipelineModel}
 import org.apache.spark.ml.linalg.{Vector, Vectors}
 import org.apache.spark.ml.param.ParamMap
 import org.apache.spark.sql.{functions, DataFrame}
@@ -64,7 +67,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     Seq(10, 0).foreach { maxPasses =>
       s"assign items to partitions within the balance tolerance with $maxPasses refinement passes" in {
         val fitted = partitioner.copy(ParamMap.empty).setMaxRefinementPasses(maxPasses)
-        val counts = partitionCounts(fitted.fit(items).assignItems(items))
+        val counts = partitionCounts(fitted.fit(items).transform(items))
 
         counts.keySet should be((0 until numPartitions).toSet)
         counts.values.max.toDouble should be <= capacity
@@ -74,7 +77,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
     "report the number of items in each partition" in {
       Seq(model, indexedModel).foreach { fitted =>
-        val counts = partitionCounts(fitted.assignItems(items))
+        val counts = partitionCounts(fitted.transform(items))
         val sizes  = fitted.partitionSizes().select("partition", "numItems").as[(Int, Long)].collect().toMap
 
         sizes should be(counts)
@@ -88,7 +91,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     "compute fine clusters in two levels and find nearest clusters with an index" in {
       indexedModel.centroidIndex shouldBe a[HnswIndex[_, _, _, _]]
       indexedModel.centroidIndex.size should be(64 +- 16)
-      partitionCounts(indexedModel.assignItems(items)).values.max.toDouble should be <= capacity
+      partitionCounts(indexedModel.transform(items)).values.max.toDouble should be <= capacity
       routingRecall(indexedModel) should be >= 0.95
     }
 
@@ -98,7 +101,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
       Seq(items, doubles, floats).foreach { frame =>
         val fitted = partitioner.fit(frame)
-        fitted.assignItems(frame).schema("partition").dataType should be(IntegerType)
+        fitted.transform(frame).schema("partition").dataType should be(IntegerType)
         fitted.transform(frame).schema("partitions").dataType should be(ArrayType(IntegerType, containsNull = false))
         fitted.transform(frame).where(functions.size(col("partitions")) === 0).count() should be(0L)
       }
@@ -107,7 +110,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     "partition by cosine distance" in {
       val fitted = partitioner.copy(ParamMap.empty).setDistanceFunction("cosine").fit(items)
 
-      partitionCounts(fitted.assignItems(items)).values.max.toDouble should be <= capacity
+      partitionCounts(fitted.transform(items)).values.max.toDouble should be <= capacity
     }
 
     "save and load a model" in {
@@ -130,10 +133,55 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
         .setPartitionCol("partition")
         .setQueryPartitionsCol("partitions")
 
-      withResource(hnsw.fit(twoPartitions.assignItems(items))) { index =>
+      withResource(hnsw.fit(twoPartitions.transform(items))) { index =>
         val results = index.transform(twoPartitions.transform(items.where(col("id") < 10)))
 
         results.where(functions.size(col("prediction")) =!= 5).count() should be(0L)
+      }
+    }
+
+    "be a stage of a pipeline with a quantizer and an index" in {
+      val pipeline = new Pipeline().setStages(
+        Array(
+          partitioner.copy(ParamMap.empty).setNumPartitions(2),
+          new ScalarQuantizer().setInputCol("features").setOutputCol("quantized"),
+          new HnswSimilarity()
+            .setIdentifierCol("id")
+            .setFeaturesCol("quantized")
+            .setDistanceFunction("euclidean")
+            .setNumPartitions(2)
+            .setNumThreads(1)
+            .setK(5)
+            .setPartitionCol("partition")
+            .setQueryPartitionsCol("partitions")
+        )
+      )
+
+      def nearest(model: PipelineModel): Map[Int, Seq[Int]] =
+        model
+          .transform(items.where(col("id") < 10))
+          .select(col("id"), col("prediction.neighbor"))
+          .as[(Int, Seq[Int])]
+          .collect()
+          .toMap
+
+      withTempFolder { dir =>
+        val path   = new File(dir, "pipeline").toString
+        val fitted = pipeline.fit(items)
+
+        val expected = withResource(PipelineModels.closeable(fitted)) { _ =>
+          fitted.write.overwrite().save(path)
+          nearest(fitted)
+        }
+
+        expected.keySet should be((0 until 10).toSet)
+        expected.foreach { case (id, neighbors) => neighbors.head should be(id) }
+        fitted.stages.collect { case index: HnswSimilarityModel => index.isClosed } should be(Array(true))
+
+        val loaded = PipelineModel.load(path)
+        withResource(PipelineModels.closeable(loaded)) { _ =>
+          nearest(loaded) should be(expected)
+        }
       }
     }
 
@@ -171,7 +219,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
         .fit(duplicates)
 
       fitted.centroidIndex.size should be < 64
-      val counts = partitionCounts(fitted.assignItems(duplicates))
+      val counts = partitionCounts(fitted.transform(duplicates))
       val sizes  = fitted.partitionSizes().select("partition", "numItems").as[(Int, Long)].collect().toMap
       sizes.filter { case (_, size) => size > 0 } should be(counts)
     }
@@ -229,11 +277,9 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
 
     "fail on vectors with a different number of dimensions" in {
       val short = spark.sparkContext.parallelize(Seq(Tuple1(Vectors.dense(1.0, 2.0)))).toDF("features")
-      Seq[() => Any](() => model.transform(short).collect(), () => model.assignItems(short).collect()).foreach { run =>
-        rootCause(intercept[Exception](run())).getMessage should be(
-          "Features column features has a vector of 2 dimensions, expected 16."
-        )
-      }
+      rootCause(intercept[Exception](model.transform(short).collect())).getMessage should be(
+        "Features column features has a vector of 2 dimensions, expected 16."
+      )
     }
 
     "keep only fine clusters that items were assigned to" in {
@@ -252,7 +298,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     "produce the schema it declares" in {
       val fitted = partitioner.fit(items)
       fitted.transform(items).schema should be(fitted.transformSchema(items.schema))
-      fitted.assignItems(items).schema("partition").nullable should be(false)
+      fitted.transform(items).schema("partition").nullable should be(false)
     }
 
     "broadcast the centroid index again after it is closed" in {
@@ -288,7 +334,7 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
     Option(throwable.getCause).map(rootCause).getOrElse(throwable)
 
   private def routingRecall(fitted: BalancedPartitionerModel): Double = {
-    val partitionOf = fitted.assignItems(items).select("id", "partition").as[(Int, Int)].collect().toMap
+    val partitionOf = fitted.transform(items).select("id", "partition").as[(Int, Int)].collect().toMap
 
     val routed = fitted
       .copy(ParamMap.empty)
@@ -322,8 +368,8 @@ class BalancedPartitionerSpec extends AnyWordSpec with SharedSparkContext {
       loaded.transform(items).select("partitions").as[Seq[Int]].collect() should be(
         saved.transform(items).select("partitions").as[Seq[Int]].collect()
       )
-      loaded.assignItems(items).select("partition").as[Int].collect() should be(
-        saved.assignItems(items).select("partition").as[Int].collect()
+      loaded.transform(items).select("partition").as[Int].collect() should be(
+        saved.transform(items).select("partition").as[Int].collect()
       )
       loaded
     }

@@ -26,7 +26,7 @@ def main(spark: SparkSession):
     )
 
     partitioner = BalancedPartitionerModel.load(args.partitioner)
-    items = partitioner.assignItems(spark.read.table(args.input))
+    items = partitioner.transform(spark.read.table(args.input))
 
     start = time.monotonic()
     with bruteforce.fit(items) as model:
