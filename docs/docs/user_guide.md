@@ -635,12 +635,12 @@ Measured on a laptop with indices that use `m` 16 and `efConstruction` 200, quan
 smaller and searches about twice as fast, and lowered recall@10 at the same `ef` by 0.7 to 1.3 points. The saving grows
 with the number of dimensions, because the links between items in the graph take the same memory either way.
 
-| Dataset                       | Memory per item, float → quantized | Recall@10 at `ef` 320, float → quantized |
-|-------------------------------|------------------------------------|------------------------------------------|
-| SIFT, 128 dimensions          | 805 → 445 bytes                    | 0.998 → 0.985                            |
-| GloVe, 100 dimensions         | 705 → 433 bytes                    | 0.900 → 0.890                            |
-| NYTimes, 256 dimensions       | 1,329 → 585 bytes                  | 0.916 → 0.905                            |
-| arXiv titles, 768 dimensions  | 3,365 → 1,085 bytes                | 0.993 → 0.985                            |
+| Dataset                      | Memory per item, float → quantized | Recall@10 at `ef` 320, float → quantized |
+|------------------------------|------------------------------------|------------------------------------------|
+| SIFT, 128 dimensions         | 805 → 445 bytes                    | 0.998 → 0.985                            |
+| GloVe, 100 dimensions        | 705 → 433 bytes                    | 0.900 → 0.890                            |
+| NYTimes, 256 dimensions      | 1,329 → 585 bytes                  | 0.916 → 0.905                            |
+| arXiv titles, 768 dimensions | 3,365 → 1,085 bytes                | 0.993 → 0.985                            |
 
 To measure the accuracy quantization costs on your own data, compare a `BruteForceSimilarity` on the quantized vectors
 with one on the original vectors, as described in [Evaluating index accuracy](#evaluating-index-accuracy). The

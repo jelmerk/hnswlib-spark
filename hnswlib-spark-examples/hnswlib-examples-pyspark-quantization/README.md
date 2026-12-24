@@ -47,13 +47,13 @@ Until quantization is released, build the hnswlib-spark jar for Spark 3.5 from t
 
     uv run quantization.py --jar ../../hnswlib-spark/target/scala-2.12/hnswlib-spark-uberjar_3_5-assembly-*.jar
 
-| option         | default                 | description                                    |
-|----------------|-------------------------|------------------------------------------------|
-| `--jar`        |                         | hnswlib-spark assembly jar for Spark 3.5       |
-| `--data-dir`   | `data`                  | folder the word vectors are downloaded to      |
-| `--partitions` | `2`                     | number of index partitions                     |
-| `--threads`    | half the cores minus 1  | threads per index partition                    |
-| `--queries`    | `1000`                  | approximate number of words recall is measured |
+| option         | default                | description                                    |
+|----------------|------------------------|------------------------------------------------|
+| `--jar`        |                        | hnswlib-spark assembly jar for Spark 3.5       |
+| `--data-dir`   | `data`                 | folder the word vectors are downloaded to      |
+| `--partitions` | `2`                    | number of index partitions                     |
+| `--threads`    | half the cores minus 1 | threads per index partition                    |
+| `--queries`    | `1000`                 | approximate number of words recall is measured |
 
 On an Apple M3 Pro the output is
 
