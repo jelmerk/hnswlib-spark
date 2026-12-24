@@ -342,7 +342,7 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
   /** @group getParam */
   final def getInitialModelPath: String = $(initialModelPath)
 
-  setDefault(identifierCol -> "id", distanceFunction -> "cosine", numReplicas -> 0)
+  setDefault(identifierCol -> "id", distanceFunction -> DistanceFunctionNames.Cosine, numReplicas -> 0)
 }
 
 private[knn] object KnnModelWriter {
@@ -446,25 +446,25 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
     val metadata = ModelMetaData.load(path, sparkSession)
 
     (metadata.identifierType, metadata.vectorType) match {
-      case ("int", "float_array") =>
+      case (TypeNames.Int, TypeNames.FloatArray) =>
         typedLoad[Int, Array[Float], IntFloatArrayIndexItem, Float](path, metadata)
-      case ("int", "double_array") =>
+      case (TypeNames.Int, TypeNames.DoubleArray) =>
         typedLoad[Int, Array[Double], IntDoubleArrayIndexItem, Double](path, metadata)
-      case ("int", "vector") =>
+      case (TypeNames.Int, TypeNames.Vector) =>
         typedLoad[Int, Vector, IntVectorIndexItem, Double](path, metadata)
 
-      case ("long", "float_array") =>
+      case (TypeNames.Long, TypeNames.FloatArray) =>
         typedLoad[Long, Array[Float], LongFloatArrayIndexItem, Float](path, metadata)
-      case ("long", "double_array") =>
+      case (TypeNames.Long, TypeNames.DoubleArray) =>
         typedLoad[Long, Array[Double], LongDoubleArrayIndexItem, Double](path, metadata)
-      case ("long", "vector") =>
+      case (TypeNames.Long, TypeNames.Vector) =>
         typedLoad[Long, Vector, LongVectorIndexItem, Double](path, metadata)
 
-      case ("string", "float_array") =>
+      case (TypeNames.String, TypeNames.FloatArray) =>
         typedLoad[String, Array[Float], StringFloatArrayIndexItem, Float](path, metadata)
-      case ("string", "double_array") =>
+      case (TypeNames.String, TypeNames.DoubleArray) =>
         typedLoad[String, Array[Double], StringDoubleArrayIndexItem, Double](path, metadata)
-      case ("string", "vector") =>
+      case (TypeNames.String, TypeNames.Vector) =>
         typedLoad[String, Vector, StringVectorIndexItem, Double](path, metadata)
       case (identifierType, vectorType) =>
         throw new IllegalStateException(
@@ -731,9 +731,9 @@ private[knn] trait KnnModelOps[
   override def transformSchema(schema: StructType): StructType = {
     val expectedVectorType = typeDescription[TVector]
     val actualVectorType   = schema(getFeaturesCol).dataType match {
-      case ArrayType(FloatType, _)  => "float_array"
-      case ArrayType(DoubleType, _) => "double_array"
-      case VectorType               => "vector"
+      case ArrayType(FloatType, _)  => TypeNames.FloatArray
+      case ArrayType(DoubleType, _) => TypeNames.DoubleArray
+      case VectorType               => TypeNames.Vector
       case other                    => other.simpleString
     }
 

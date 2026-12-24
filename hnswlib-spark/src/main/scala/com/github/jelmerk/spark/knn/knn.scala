@@ -47,14 +47,36 @@ import org.apache.spark.sql.Row
 
 package object knn {
 
+  /** Names of the distance functions built into the library. */
+  private[spark] object DistanceFunctionNames {
+    val BrayCurtis   = "bray-curtis"
+    val Canberra     = "canberra"
+    val Correlation  = "correlation"
+    val Cosine       = "cosine"
+    val Euclidean    = "euclidean"
+    val InnerProduct = "inner-product"
+    val Manhattan    = "manhattan"
+  }
+
+  /** Names of the identifier and vector types, as stored in the metadata of saved models. */
+  private[knn] object TypeNames {
+    val Int         = "int"
+    val Long        = "long"
+    val String      = "string"
+    val FloatArray  = "float_array"
+    val DoubleArray = "double_array"
+    val Vector      = "vector"
+    val Unknown     = "unknown"
+  }
+
   private[knn] def typeDescription[T: TypeTag] = typeOf[T] match {
-    case t if t =:= typeOf[Int]           => "int"
-    case t if t =:= typeOf[Long]          => "long"
-    case t if t =:= typeOf[String]        => "string"
-    case t if t =:= typeOf[Array[Float]]  => "float_array"
-    case t if t =:= typeOf[Array[Double]] => "double_array"
-    case t if t =:= typeOf[Vector]        => "vector"
-    case _                                => "unknown"
+    case t if t =:= typeOf[Int]           => TypeNames.Int
+    case t if t =:= typeOf[Long]          => TypeNames.Long
+    case t if t =:= typeOf[String]        => TypeNames.String
+    case t if t =:= typeOf[Array[Float]]  => TypeNames.FloatArray
+    case t if t =:= typeOf[Array[Double]] => TypeNames.DoubleArray
+    case t if t =:= typeOf[Vector]        => TypeNames.Vector
+    case _                                => TypeNames.Unknown
   }
 
   final private[knn] case class IntDoubleArrayIndexItem(id: Int, vector: Array[Double])
@@ -519,43 +541,43 @@ package object knn {
 
   implicit private[knn] def floatArrayDistanceFunction(name: String): DistanceFunction[Array[Float], Float] =
     (name, vectorApiAvailable) match {
-      case ("bray-curtis", true)   => FloatArrayDistanceFunctions.vectorApiBrayCurtisDistance
-      case ("bray-curtis", _)      => FloatArrayDistanceFunctions.brayCurtisDistance
-      case ("canberra", true)      => vectorFloat128CanberraDistance
-      case ("canberra", _)         => floatCanberraDistance
-      case ("correlation", _)      => FloatArrayDistanceFunctions.correlationDistance
-      case ("cosine", true)        => FloatArrayDistanceFunctions.vectorApiCosineDistance
-      case ("cosine", _)           => FloatArrayDistanceFunctions.cosineDistance
-      case ("euclidean", true)     => vectorFloat128EuclideanDistance
-      case ("euclidean", _)        => floatEuclideanDistance
-      case ("inner-product", true) => vectorFloat128InnerProduct
-      case ("inner-product", _)    => floatInnerProduct
-      case ("manhattan", true)     => vectorFloat128ManhattanDistance
-      case ("manhattan", _)        => floatManhattanDistance
-      case (value, _)              => userDistanceFunction(value)
+      case (DistanceFunctionNames.BrayCurtis, true)   => FloatArrayDistanceFunctions.vectorApiBrayCurtisDistance
+      case (DistanceFunctionNames.BrayCurtis, _)      => FloatArrayDistanceFunctions.brayCurtisDistance
+      case (DistanceFunctionNames.Canberra, true)     => vectorFloat128CanberraDistance
+      case (DistanceFunctionNames.Canberra, _)        => floatCanberraDistance
+      case (DistanceFunctionNames.Correlation, _)     => FloatArrayDistanceFunctions.correlationDistance
+      case (DistanceFunctionNames.Cosine, true)       => FloatArrayDistanceFunctions.vectorApiCosineDistance
+      case (DistanceFunctionNames.Cosine, _)          => FloatArrayDistanceFunctions.cosineDistance
+      case (DistanceFunctionNames.Euclidean, true)    => vectorFloat128EuclideanDistance
+      case (DistanceFunctionNames.Euclidean, _)       => floatEuclideanDistance
+      case (DistanceFunctionNames.InnerProduct, true) => vectorFloat128InnerProduct
+      case (DistanceFunctionNames.InnerProduct, _)    => floatInnerProduct
+      case (DistanceFunctionNames.Manhattan, true)    => vectorFloat128ManhattanDistance
+      case (DistanceFunctionNames.Manhattan, _)       => floatManhattanDistance
+      case (value, _)                                 => userDistanceFunction(value)
     }
 
   implicit private[knn] def doubleArrayDistanceFunction(name: String): DistanceFunction[Array[Double], Double] =
     name match {
-      case "bray-curtis"   => DoubleArrayDistanceFunctions.brayCurtisDistance
-      case "canberra"      => doubleCanberraDistance
-      case "correlation"   => DoubleArrayDistanceFunctions.correlationDistance
-      case "cosine"        => DoubleArrayDistanceFunctions.cosineDistance
-      case "euclidean"     => doubleEuclideanDistance
-      case "inner-product" => doubleInnerProduct
-      case "manhattan"     => doubleManhattanDistance
-      case value           => userDistanceFunction(value)
+      case DistanceFunctionNames.BrayCurtis   => DoubleArrayDistanceFunctions.brayCurtisDistance
+      case DistanceFunctionNames.Canberra     => doubleCanberraDistance
+      case DistanceFunctionNames.Correlation  => DoubleArrayDistanceFunctions.correlationDistance
+      case DistanceFunctionNames.Cosine       => DoubleArrayDistanceFunctions.cosineDistance
+      case DistanceFunctionNames.Euclidean    => doubleEuclideanDistance
+      case DistanceFunctionNames.InnerProduct => doubleInnerProduct
+      case DistanceFunctionNames.Manhattan    => doubleManhattanDistance
+      case value                              => userDistanceFunction(value)
     }
 
   implicit private[knn] def vectorDistanceFunction(name: String): DistanceFunction[Vector, Double] = name match {
-    case "bray-curtis"   => VectorDistanceFunctions.brayCurtisDistance
-    case "canberra"      => VectorDistanceFunctions.canberraDistance
-    case "correlation"   => VectorDistanceFunctions.correlationDistance
-    case "cosine"        => VectorDistanceFunctions.cosineDistance
-    case "euclidean"     => VectorDistanceFunctions.euclideanDistance
-    case "inner-product" => VectorDistanceFunctions.innerProduct
-    case "manhattan"     => VectorDistanceFunctions.manhattanDistance
-    case value           => userDistanceFunction(value)
+    case DistanceFunctionNames.BrayCurtis   => VectorDistanceFunctions.brayCurtisDistance
+    case DistanceFunctionNames.Canberra     => VectorDistanceFunctions.canberraDistance
+    case DistanceFunctionNames.Correlation  => VectorDistanceFunctions.correlationDistance
+    case DistanceFunctionNames.Cosine       => VectorDistanceFunctions.cosineDistance
+    case DistanceFunctionNames.Euclidean    => VectorDistanceFunctions.euclideanDistance
+    case DistanceFunctionNames.InnerProduct => VectorDistanceFunctions.innerProduct
+    case DistanceFunctionNames.Manhattan    => VectorDistanceFunctions.manhattanDistance
+    case value                              => userDistanceFunction(value)
   }
 
   @SuppressWarnings(Array("CatchThrowable"))
