@@ -58,6 +58,10 @@ ThisBuild / scalacOptions ++= Seq(
 
 ThisBuild / versionScheme := Some("early-semver")
 
+val grpcVersion = settingKey[String]("gRPC version")
+
+ThisBuild / grpcVersion := (if (sparkVersion.value >= "4.0.0") "1.80.0" else grpcJavaVersion)
+
 ThisBuild / sparkVersion := sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.10")
 
 ThisBuild / pythonVersion := {
@@ -244,13 +248,15 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       require(ret == 0, "PyPublish failed")
     },
     pyPublish := pyPublish.dependsOn(pyPackage).value,
+    dependencyOverrides ++= Seq("grpc-api", "grpc-core", "grpc-netty", "grpc-protobuf", "grpc-protobuf-lite", "grpc-stub", "grpc-util")
+      .map(module => "io.grpc" % module % grpcVersion.value),
     libraryDependencies ++= Seq(
       "com.github.jelmerk"    % "hnswlib-utils"        % hnswLibVersion,
       "com.github.jelmerk"    % "hnswlib-core-jdk17"   % hnswLibVersion,
       "com.github.jelmerk"   %% "hnswlib-scala"        % hnswLibVersion,
       "com.thesamet.scalapb" %% "scalapb-runtime-grpc" % scalapbVersion,
       "com.thesamet.scalapb" %% "scalapb-runtime"      % scalapbVersion     % "protobuf",
-      "io.grpc"               % "grpc-netty"           % grpcJavaVersion,
+      "io.grpc"               % "grpc-netty"           % grpcVersion.value,
       "org.bouncycastle"      % "bcpkix-jdk18on"       % "1.87",
       "org.apache.spark"     %% "spark-hive"           % sparkVersion.value % Provided,
       "org.apache.spark"     %% "spark-mllib"          % sparkVersion.value % Provided,
