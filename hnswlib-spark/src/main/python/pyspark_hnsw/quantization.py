@@ -117,6 +117,13 @@ class ScalarQuantizer(
         typeConverter=TypeConverters.toFloat,
     )
 
+    sampleSize: Param[int] = Param(
+        Params._dummy(),
+        "sampleSize",
+        "number of vectors the range is computed from",
+        typeConverter=TypeConverters.toInt,
+    )
+
     @keyword_only
     def __init__(
         self,
@@ -124,10 +131,12 @@ class ScalarQuantizer(
         outputCol: Optional[str] = None,
         rotate: bool = True,
         confidenceInterval: Optional[float] = None,
+        sampleSize: int = 25000,
         seed: Optional[int] = None,
     ):
         super(ScalarQuantizer, self).__init__()
         self._java_obj = self._new_java_obj(self._java_class, self.uid)
+        self._setDefault(sampleSize=25000)
         kwargs = self._input_kwargs
         self.setParams(**kwargs)
 
@@ -136,6 +145,12 @@ class ScalarQuantizer(
         Gets the value of confidenceInterval.
         """
         return self.getOrDefault(self.confidenceInterval)
+
+    def getSampleSize(self) -> int:
+        """
+        Gets the value of sampleSize or its default value.
+        """
+        return self.getOrDefault(self.sampleSize)
 
     def setInputCol(self, value: str) -> "ScalarQuantizer":
         """
@@ -161,6 +176,12 @@ class ScalarQuantizer(
         """
         return self._set(confidenceInterval=value)
 
+    def setSampleSize(self, value: int) -> "ScalarQuantizer":
+        """
+        Sets the value of :py:attr:`sampleSize`.
+        """
+        return self._set(sampleSize=value)
+
     def setSeed(self, value: int) -> "ScalarQuantizer":
         """
         Sets the value of :py:attr:`seed`.
@@ -174,6 +195,7 @@ class ScalarQuantizer(
         outputCol: Optional[str] = None,
         rotate: bool = True,
         confidenceInterval: Optional[float] = None,
+        sampleSize: int = 25000,
         seed: Optional[int] = None,
     ) -> "ScalarQuantizer":
         """

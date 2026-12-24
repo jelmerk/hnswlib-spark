@@ -94,6 +94,19 @@ class ScalarQuantizer(override val uid: String)
   /** @group getParam */
   final def getConfidenceInterval: Double = $(confidenceInterval)
 
+  /** Param for the number of vectors the range is computed from. Fitting on more vectors than this computes the range
+    * from a random sample of about this many vectors. Default: 25000
+    *
+    * @group param
+    */
+  final val sampleSize =
+    new IntParam(this, "sampleSize", "number of vectors the range is computed from", ParamValidators.gt(0))
+
+  /** @group getParam */
+  final def getSampleSize: Int = $(sampleSize)
+
+  setDefault(sampleSize -> 25000)
+
   /** @group setParam */
   def setInputCol(value: String): this.type = set(inputCol, value)
 
@@ -108,6 +121,9 @@ class ScalarQuantizer(override val uid: String)
 
   /** @group setParam */
   def setConfidenceInterval(value: Double): this.type = set(confidenceInterval, value)
+
+  /** @group setParam */
+  def setSampleSize(value: Int): this.type = set(sampleSize, value)
 
   override def fit(dataset: Dataset[_]): ScalarQuantizerModel = {
     transformSchema(dataset.schema)
@@ -130,8 +146,13 @@ class ScalarQuantizer(override val uid: String)
       val upper    = 1 - lower
       val rotated  = rotation.fold(col("values"))(r => rotateValues(r)(col("values")))
 
+      val count  = values.count()
+      val sample =
+        if (count > getSampleSize) values.sample(withReplacement = false, getSampleSize.toDouble / count, getSeed)
+        else values
+
       val Array(minimum, maximum) =
-        values.select(explode(rotated).as("value")).stat.approxQuantile("value", Array(lower, upper), 0.001)
+        sample.select(explode(rotated).as("value")).stat.approxQuantile("value", Array(lower, upper), 0.001)
 
       copyValues(
         new ScalarQuantizerModel(uid)

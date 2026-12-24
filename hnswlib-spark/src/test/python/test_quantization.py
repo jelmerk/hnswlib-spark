@@ -39,6 +39,18 @@ def test_quantize_vectors(spark: SparkSession) -> None:
     assert len(row["code"]) == 8
 
 
+def test_fit_on_a_sample(spark: SparkSession) -> None:
+    df = items(spark)
+    quantizer = ScalarQuantizer(inputCol="features", outputCol="quantized", sampleSize=50, seed=1)
+
+    first = quantizer.fit(df)
+    second = quantizer.fit(df)
+
+    assert quantizer.getSampleSize() == 50
+    assert first.minimum == second.minimum
+    assert first.maximum == second.maximum
+
+
 def test_search_quantized_vectors_in_a_pipeline(spark: SparkSession) -> None:
     df = items(spark)
     model = pipeline().fit(df)

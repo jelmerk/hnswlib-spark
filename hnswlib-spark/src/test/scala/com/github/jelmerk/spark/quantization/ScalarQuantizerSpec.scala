@@ -100,6 +100,20 @@ class ScalarQuantizerSpec extends AnyWordSpec with SharedSparkContext {
       recall should be >= 0.85
     }
 
+    "compute the range from a sample of the vectors" in {
+      val full    = quantizer.copy(ParamMap.empty).setConfidenceInterval(1).fit(items)
+      val sampled = quantizer.copy(ParamMap.empty).setConfidenceInterval(1).setSampleSize(250)
+
+      val first  = sampled.fit(items)
+      val second = sampled.fit(items)
+
+      first.getMinimum should be(second.getMinimum)
+      first.getMaximum should be(second.getMaximum)
+      first.getMinimum should be >= full.getMinimum
+      first.getMaximum should be <= full.getMaximum
+      first.getMaximum - first.getMinimum should be > 0.8 * (full.getMaximum - full.getMinimum)
+    }
+
     "write one byte per dimension and the quantizer metadata to the output column" in {
       val model  = quantizer.fit(items)
       val result = model.transform(items)
