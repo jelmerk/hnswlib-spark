@@ -230,9 +230,9 @@ use index replicas. Adding a single replica doubles the query capacity per shard
 
 To add query replicas, set the numReplicas parameter on the model.
 
-{% tabs example_3 %}
+{% tabs example_4 %}
 
-{% tab example_3 python %}
+{% tab example_4 python %}
 ```python
 from pyspark_hnsw.knn import HnswSimilarity
 
@@ -248,7 +248,7 @@ model = hnsw.fit(items)
 ```
 {% endtab %}
 
-{% tab example_3 scala %}
+{% tab example_4 scala %}
 ```scala
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
 
@@ -292,9 +292,9 @@ spark.network.crypto.enabled true
 
 It is possible to save and load an index.
 
-{% tabs example_4 %}
+{% tabs example_5 %}
 
-{% tab example_4 python %}
+{% tab example_5 python %}
 ```python
 from pyspark_hnsw.knn import HnswSimilarityModel
 
@@ -304,7 +304,7 @@ loaded = HnswSimilarityModel.read().load(path)
 ```
 {% endtab %}
 
-{% tab example_4 scala %}
+{% tab example_5 scala %}
 ```scala
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel
 
@@ -332,9 +332,9 @@ Indices are limited by executor memory.
 When appending to an index, ensure ample memory headroom. You may want to over partition to avoid exceeding memory 
 limits in the future.
 
-{% tabs example_5 %}
+{% tabs example_6 %}
 
-{% tab example_5 python %}
+{% tab example_6 python %}
 ```python
 from pyspark_hnsw.knn import HnswSimilarity
 
@@ -352,7 +352,7 @@ model = hnsw.fit(items)
 ```
 {% endtab %}
 
-{% tab example_5 scala %}
+{% tab example_6 scala %}
 ```scala
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
 
@@ -381,9 +381,9 @@ You can use it in conjunction with KnnSimilarityEvaluator to evaluate the qualit
 
 Brute-force knn search is very slow, so use a small sample to assess accuracy.
 
-{% tabs example_6 %}
+{% tabs example_7 %}
 
-{% tab example_6 python %}
+{% tab example_7 python %}
 ```python
 from pyspark.ml import Pipeline
 
@@ -424,7 +424,7 @@ print(f"Accuracy: {accuracy}")
 ```
 {% endtab %}
 
-{% tab example_6 scala %}
+{% tab example_7 scala %}
 ```scala
 import org.apache.spark.ml.Pipeline
 
@@ -475,9 +475,9 @@ Hnswlib Spark supports MLlib vectors, float arrays, and double arrays as feature
 double arrays use less, and float arrays use the least but with lower precision, affecting accuracy.
 `VectorConverter` allows conversion between these types.
 
-{% tabs example_7 %}
+{% tabs example_8 %}
 
-{% tab example_7 python %}
+{% tab example_8 python %}
 ```python
 from pyspark_hnsw.conversion import VectorConverter
 
@@ -488,7 +488,7 @@ converter.transform(items)
 ```
 {% endtab %}
 
-{% tab example_7 scala %}
+{% tab example_8 scala %}
 ```scala
 import com.github.jelmerk.spark.conversion.VectorConverter
 
@@ -512,9 +512,9 @@ since the cosine similarity between two normalized vectors is directly proportio
 This approach avoids the computational overhead of explicitly computing cosine distances, making queries faster and 
 more efficient.
 
-{% tabs example_8 %}
+{% tabs example_9 %}
 
-{% tab example_8 python %}
+{% tab example_9 python %}
 ```python
 from pyspark_hnsw.linalg import Normalizer
 
@@ -525,7 +525,7 @@ normalizer.transform(items)
 ```
 {% endtab %}
 
-{% tab example_8 scala %}
+{% tab example_9 scala %}
 ```scala
 import com.github.jelmerk.spark.linalg.Normalizer
 
@@ -533,7 +533,7 @@ val normalizer = new Normalizer()
   .setInputCol("features")
   .setOutputCol("normalizedFeatures")
 
-converter.transform(items)
+normalizer.transform(items)
 ```
 {% endtab %}
 
@@ -547,9 +547,9 @@ sample of the values of all dimensions and maps each value to one of 256 steps w
 Quantize the items and the queries with the same fitted quantizer model. In a pipeline that happens automatically, because
 the fitted pipeline model sends the queries through the same stages as the items.
 
-{% tabs example_9 %}
+{% tabs example_10 %}
 
-{% tab example_9 python %}
+{% tab example_10 python %}
 ```python
 from pyspark.ml import Pipeline
 from pyspark_hnsw.knn import HnswSimilarity
@@ -572,7 +572,7 @@ with closing_stages(model):
 ```
 {% endtab %}
 
-{% tab example_9 scala %}
+{% tab example_10 scala %}
 ```scala
 import scala.util.Using
 
