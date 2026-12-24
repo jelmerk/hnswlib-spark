@@ -240,8 +240,10 @@ object ScalarQuantizerModel extends DefaultParamsReadable[ScalarQuantizerModel]
 /** Encodes vectors into [[Sq8Vector]] codes.
   *
   * A value `v` is stored as step `q = round((v - minimum) / scale)`, clamped to 0 to 255, so it is approximated by
-  * `minimum + scale · q`. The inner product of two vectors is then approximated by `scale² · Σ qa · qb + ca + cb`,
-  * where `c = minimum · scale · Σ q + dimensions · minimum² / 2` is the correction of each vector.
+  * `minimum + scale · q` with rounding error `e = v - minimum - scale · q`. The inner product of two vectors is then
+  * approximated by `scale² · Σ qa · qb + ca + cb`, where `c = Σ minimum · (v - minimum / 2) + Σ e · scale · q` is the
+  * correction of each vector. The first sum accounts exactly for the terms of the inner product that involve the
+  * minimum, the second approximates the cross terms of rounding error and steps with the vector's own steps.
   */
 private[quantization] final case class Sq8Encoder(
     minimum: Float,
@@ -259,18 +261,20 @@ private[quantization] final case class Sq8Encoder(
       )
     }
 
-    val values = rotation.fold(vector)(_.rotate(vector))
-    val code   = new Array[Byte](dimensions)
-    var sum    = 0L
-    var i      = 0
+    val values     = rotation.fold(vector)(_.rotate(vector))
+    val code       = new Array[Byte](dimensions)
+    var correction = 0d
+    var i          = 0
     while (i < dimensions) {
-      val step = math.round((values(i) - minimum) / scale).max(0).min(255)
+      val value     = values(i)
+      val offset    = value - minimum
+      val step      = math.round(offset / scale).max(0).min(255)
+      val quantized = scale * step
       code(i) = step.toByte
-      sum += step
+      correction += minimum * (value - minimum / 2) + (offset - quantized) * quantized
       i += 1
     }
 
-    val correction = minimum * scale * sum + dimensions * minimum * minimum / 2
-    Sq8Vector(code, scale, correction)
+    Sq8Vector(code, scale, correction.toFloat)
   }
 }

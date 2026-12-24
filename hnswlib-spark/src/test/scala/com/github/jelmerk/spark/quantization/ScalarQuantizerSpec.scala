@@ -31,50 +31,73 @@ class ScalarQuantizerSpec extends AnyWordSpec with SharedSparkContext {
     .setOutputCol("quantized")
     .setSeed(1L)
 
+  private val clustered: IndexedSeq[Array[Float]] = {
+    val random  = new Random(7)
+    val centers = Array.fill(20, 64)(random.nextGaussian().toFloat * 2)
+    IndexedSeq.tabulate(1000)(i => normalize(centers(i % 20).map(_ + random.nextGaussian().toFloat * 0.5f)))
+  }
+
+  private def normalize(v: Array[Float]): Array[Float] = {
+    val norm = math.sqrt(v.map(x => x * x).sum.toDouble).toFloat
+    v.map(_ / norm)
+  }
+
   private def euclidean(u: Array[Float], v: Array[Float]): Float =
     math.sqrt(u.zip(v).map { case (a, b) => (a - b) * (a - b) }.sum.toDouble).toFloat
 
   private def innerProduct(u: Array[Float], v: Array[Float]): Float = 1 - u.zip(v).map { case (a, b) => a * b }.sum
 
-  private def meanErrors(model: ScalarQuantizerModel): (Float, Float) = {
+  private def meanEuclideanError(model: ScalarQuantizerModel): Float = {
     val codes = vectors.map(model.encode)
     val pairs = vectors.zip(codes).sliding(2).map { case Seq(a, b) => (a, b) }.toSeq
 
-    val euclideanError = pairs.map { case ((u, cu), (v, cv)) =>
+    pairs.map { case ((u, cu), (v, cv)) =>
       math.abs(euclidean(u, v) - Sq8VectorDistanceFunctions.euclideanDistance(cu, cv))
     }.sum / pairs.size
-
-    val innerProductError = pairs.map { case ((u, cu), (v, cv)) =>
-      math.abs(innerProduct(u, v) - Sq8VectorDistanceFunctions.innerProduct(cu, cv))
-    }.sum / pairs.size
-
-    (euclideanError, innerProductError)
   }
+
+  private def fitClustered(quantizer: ScalarQuantizer): ScalarQuantizerModel =
+    quantizer.fit(clustered.zipWithIndex.map { case (v, id) => (id, v) }.toDF("id", "features"))
 
   "ScalarQuantizer" should {
 
-    "approximate distances between rotated vectors" in {
-      val model                               = quantizer.fit(items)
-      val (euclideanError, innerProductError) = meanErrors(model)
-
-      euclideanError should be < 0.3f
-      innerProductError should be < 0.5f
+    "approximate euclidean distances between rotated vectors" in {
+      meanEuclideanError(quantizer.fit(items)) should be < 0.3f
     }
 
-    "approximate distances between vectors that are not rotated" in {
-      val model                               = quantizer.copy(ParamMap.empty).setRotate(false).fit(items)
-      val (euclideanError, innerProductError) = meanErrors(model)
-
-      euclideanError should be < 0.3f
-      innerProductError should be < 0.5f
+    "approximate euclidean distances between vectors that are not rotated" in {
+      meanEuclideanError(quantizer.copy(ParamMap.empty).setRotate(false).fit(items)) should be < 0.3f
     }
 
-    "approximate distances closely when the range covers all values" in {
-      val model                               = quantizer.copy(ParamMap.empty).setConfidenceInterval(1).fit(items)
-      val (euclideanError, innerProductError) = meanErrors(model)
+    "approximate euclidean distances closely when the range covers all values" in {
+      meanEuclideanError(quantizer.copy(ParamMap.empty).setConfidenceInterval(1).fit(items)) should be < 0.02f
+    }
 
-      euclideanError should be < 0.02f
-      innerProductError should be < 0.1f
+    "approximate the inner product of nearby vectors" in {
+      val model  = fitClustered(quantizer)
+      val random = new Random(3)
+      val pairs  = clustered.take(200).map(v => v -> normalize(v.map(_ + random.nextGaussian().toFloat * 0.05f)))
+
+      val error = pairs.map { case (u, v) =>
+        math.abs(innerProduct(u, v) - Sq8VectorDistanceFunctions.innerProduct(model.encode(u), model.encode(v)))
+      }.sum / pairs.size
+
+      error should be < 0.005f
+    }
+
+    "rank the nearest neighbors by inner product" in {
+      val model = fitClustered(quantizer)
+      val codes = clustered.map(model.encode)
+
+      val recall = (0 until 50).map { query =>
+        val candidates = clustered.indices.filter(_ != query)
+        val exact      = candidates.sortBy(i => innerProduct(clustered(query), clustered(i))).take(10).toSet
+        val quantized  =
+          candidates.sortBy(i => Sq8VectorDistanceFunctions.innerProduct(codes(query), codes(i))).take(10)
+        quantized.count(exact)
+      }.sum / 500.0
+
+      recall should be >= 0.85
     }
 
     "write one byte per dimension and the quantizer metadata to the output column" in {
