@@ -215,67 +215,91 @@ that hold the clusters nearest to it.
 
 ### Usage
 
-`assignItems` adds the partition of each item, and `transform` adds the partitions to search for each query.
+The partitioner model's `transform` adds two columns to each row: `partitions`, the partitions to search when the row is
+a query, nearest first, and `partition`, the nearest of them, which is the partition of the row when it is an item. Put
+the partitioner before the index in a pipeline and set `partitionCol` and `queryPartitionsCol` on the index. Fitting the
+pipeline then partitions and indexes the items, and the fitted pipeline model routes each query to its partitions.
 
 {% tabs example_3 %}
 
 {% tab example_3 python %}
 ```python
+from pyspark.ml import Pipeline
 from pyspark_hnsw.knn import HnswSimilarity
 from pyspark_hnsw.partitioning import BalancedPartitioner
+from pyspark_hnsw.util import closing_stages
 
-partitioner = BalancedPartitioner(
-    featuresCol='features',
-    distanceFunction='cosine',
-    numPartitions=2,
+pipeline = Pipeline(
+    stages=[
+        BalancedPartitioner(
+            featuresCol='features',
+            distanceFunction='cosine',
+            numPartitions=2,
+        ),
+        HnswSimilarity(
+            identifierCol='id',
+            featuresCol='features',
+            distanceFunction='cosine',
+            partitionCol='partition',
+            queryPartitionsCol='partitions',
+            numPartitions=2,
+            numThreads=2,
+        ),
+    ]
 )
 
-partitioner_model = partitioner.fit(items)
+model = pipeline.fit(items)
 
-hnsw = HnswSimilarity(
-    identifierCol='id',
-    featuresCol='features',
-    distanceFunction='cosine',
-    partitionCol='partition', # column that contains the partition index items will be assigned to
-    queryPartitionsCol='partitions', # column that contains the partitions that will be queried for a query
-    numPartitions=2,
-    numThreads=2,
-)
-
-model = hnsw.fit(partitioner_model.assignItems(items))
-
-model.transform(partitioner_model.transform(queries))
+with closing_stages(model):
+    model.transform(queries).show()
 ```
 {% endtab %}
 
 {% tab example_3 scala %}
 ```scala
+import scala.util.Using
+
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
 import com.github.jelmerk.spark.partitioning.BalancedPartitioner
+import com.github.jelmerk.spark.util.PipelineModels
+import org.apache.spark.ml.Pipeline
 
-val partitioner = new BalancedPartitioner()
-  .setFeaturesCol("features")
-  .setDistanceFunction("cosine")
-  .setNumPartitions(2)
+val pipeline = new Pipeline().setStages(
+  Array(
+    new BalancedPartitioner()
+      .setFeaturesCol("features")
+      .setDistanceFunction("cosine")
+      .setNumPartitions(2),
+    new HnswSimilarity()
+      .setIdentifierCol("id")
+      .setFeaturesCol("features")
+      .setDistanceFunction("cosine")
+      .setPartitionCol("partition")
+      .setQueryPartitionsCol("partitions")
+      .setNumPartitions(2)
+      .setNumThreads(2)
+  )
+)
 
-val partitionerModel = partitioner.fit(items)
+val model = pipeline.fit(items)
 
-val hnsw = new HnswSimilarity()
-  .setIdentifierCol("id")
-  .setFeaturesCol("features")
-  .setDistanceFunction("cosine")
-  .setPartitionCol("partition") // column that contains the partition index items will be assigned to
-  .setQueryPartitionsCol("partitions") // column that contains the partitions that will be queried for a query
-  .setNumPartitions(2)
-  .setNumThreads(2)
-
-val model = hnsw.fit(partitionerModel.assignItems(items))
-
-model.transform(partitionerModel.transform(queries))
+Using.resource(PipelineModels.closeable(model)) { _ =>
+  model.transform(queries).show()
+}
 ```
 {% endtab %}
 
 {% endtabs %}
+
+`closing_stages` and `PipelineModels.closeable` close the index model and release the broadcast of the partitioner
+model.
+
+The fitted partitioner model is the first stage of the pipeline model, `model.stages[0]` in Python and `model.stages(0)`
+in Scala. The examples below call it `partitioner_model` and `partitionerModel`.
+
+To combine partitioning with [quantization](#quantizing-vectors), put the partitioner before the quantizer, so it
+clusters the original vectors: a `Normalizer`, then the `BalancedPartitioner` with `inner-product`, then the
+`ScalarQuantizer`, then the index with `inner-product` on the quantized column.
 
 ### Choosing how many partitions a query searches
 
@@ -314,12 +338,12 @@ than you would for an index partitioned by identifier, for example 400 to 800.
 The work of a search grows with the number of partitions it searches times `ef`. On the 100 million Deep1B vectors with
 64 partitions:
 
-| index                         | setting                                    | partitions × `ef` | neighbors found |
-|-------------------------------|--------------------------------------------|-------------------|-----------------|
-| partitioned by identifier     | all partitions, `ef=200`                   | 12,800            | 99.6%           |
-| partitioned by similarity     | `fixed`, `numProbe=16`, `ef=400`           | 6,400             | 99.0%           |
-| partitioned by similarity     | `fixed`, `numProbe=8`, `ef=800`            | 6,400             | 98.3%           |
-| partitioned by similarity     | `adaptive`, `probeEpsilon=0.2`, `ef=800`   | about 3,500       | 97.6%           |
+| index                     | setting                                  | partitions × `ef` | neighbors found |
+|---------------------------|------------------------------------------|-------------------|-----------------|
+| partitioned by identifier | all partitions, `ef=200`                 | 12,800            | 99.6%           |
+| partitioned by similarity | `fixed`, `numProbe=16`, `ef=400`         | 6,400             | 99.0%           |
+| partitioned by similarity | `fixed`, `numProbe=8`, `ef=800`          | 6,400             | 98.3%           |
+| partitioned by similarity | `adaptive`, `probeEpsilon=0.2`, `ef=800` | about 3,500       | 97.6%           |
 
 With 16 partitions and 10 million vectors there was no such saving: for the same partitions × `ef`, the index
 partitioned by identifier found more neighbors.
@@ -346,7 +370,7 @@ bruteforce = BruteForceSimilarity(
     k=10,
 )
 
-with bruteforce.fit(partitioner_model.assignItems(items)) as model:
+with bruteforce.fit(partitioner_model.transform(items)) as model:
     exact = model.setPredictionCol('exact').transform(queries)
 
     routed = (
@@ -377,7 +401,7 @@ val bruteforce = new BruteForceSimilarity()
   .setNumThreads(2)
   .setK(10)
 
-val model = bruteforce.fit(partitionerModel.assignItems(items))
+val model = bruteforce.fit(partitionerModel.transform(items))
 try {
   val exact = model.setPredictionCol("exact").transform(queries)
 
