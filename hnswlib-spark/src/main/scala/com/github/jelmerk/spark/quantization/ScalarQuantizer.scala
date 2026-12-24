@@ -1,5 +1,6 @@
 package com.github.jelmerk.spark.quantization
 
+import com.github.jelmerk.hnswlib.core.quantization.{RandomRotation, ScalarQuantizer => CoreScalarQuantizer}
 import org.apache.spark.broadcast.Broadcast
 import org.apache.spark.ml.{Estimator, Model}
 import org.apache.spark.ml.linalg.{DenseVector, Vector}
@@ -137,7 +138,7 @@ class ScalarQuantizer(override val uid: String)
       .getOrElse(throw new IllegalArgumentException(s"Input column $getInputCol has no vectors."))
 
     val rotation =
-      if (getRotate) Some(dataset.sparkSession.sparkContext.broadcast(RandomRotation(dimensions, getSeed)))
+      if (getRotate) Some(dataset.sparkSession.sparkContext.broadcast(RandomRotation.create(dimensions, getSeed)))
       else None
 
     try {
@@ -231,13 +232,15 @@ class ScalarQuantizerModel(override val uid: String)
     Seq(QuantizerTypes.Sq8, getDimensions, getMinimum, getMaximum, getRotate, getSeed).mkString(":")
 
   /** Encodes a single vector. */
-  def encode(vector: Array[Float]): Sq8Vector = encoder.encode(vector)
+  def encode(vector: Array[Float]): Sq8Vector = ScalarQuantizerModel.encode(quantizer, vector)
 
   override def transform(dataset: Dataset[_]): DataFrame = {
     transformSchema(dataset.schema)
 
-    val broadcastEncoder = dataset.sparkSession.sparkContext.broadcast(encoder)
-    val encode   = udf((values: Seq[Float]) => Option(values).map(v => broadcastEncoder.value.encode(v.toArray)).orNull)
+    val broadcastQuantizer = dataset.sparkSession.sparkContext.broadcast(quantizer)
+    val encode             = udf { values: Seq[Float] =>
+      Option(values).map(v => ScalarQuantizerModel.encode(broadcastQuantizer.value, v.toArray)).orNull
+    }
     val metadata = QuantizerMetadata(QuantizerTypes.Sq8, fingerprint, getDimensions).toMetadata
 
     dataset.select(col("*"), encode(floatValues(dataset.schema)).as(getOutputCol, metadata))
@@ -248,54 +251,18 @@ class ScalarQuantizerModel(override val uid: String)
   override def copy(extra: ParamMap): ScalarQuantizerModel =
     copyValues(new ScalarQuantizerModel(uid), extra).setParent(parent)
 
-  @transient private lazy val encoder: Sq8Encoder = Sq8Encoder(
+  @transient private lazy val quantizer: CoreScalarQuantizer = CoreScalarQuantizer.create(
     getMinimum.toFloat,
     getMaximum.toFloat,
     getDimensions,
-    if (getRotate) Some(RandomRotation(getDimensions, getSeed)) else None
+    (if (getRotate) Some(RandomRotation.create(getDimensions, getSeed)) else None).orNull
   )
 }
 
-object ScalarQuantizerModel extends DefaultParamsReadable[ScalarQuantizerModel]
+object ScalarQuantizerModel extends DefaultParamsReadable[ScalarQuantizerModel] {
 
-/** Encodes vectors into [[Sq8Vector]] codes.
-  *
-  * A value `v` is stored as step `q = round((v - minimum) / scale)`, clamped to 0 to 255, so it is approximated by
-  * `minimum + scale · q` with rounding error `e = v - minimum - scale · q`. The inner product of two vectors is then
-  * approximated by `scale² · Σ qa · qb + ca + cb`, where `c = Σ minimum · (v - minimum / 2) + Σ e · scale · q` is the
-  * correction of each vector. The first sum accounts exactly for the terms of the inner product that involve the
-  * minimum, the second approximates the cross terms of rounding error and steps with the vector's own steps.
-  */
-private[quantization] final case class Sq8Encoder(
-    minimum: Float,
-    maximum: Float,
-    dimensions: Int,
-    rotation: Option[RandomRotation]
-) {
-
-  private val scale = if (maximum > minimum) (maximum - minimum) / 255f else 1f
-
-  def encode(vector: Array[Float]): Sq8Vector = {
-    if (vector.length != dimensions) {
-      throw new IllegalArgumentException(
-        s"Vector has ${vector.length} dimensions but the quantizer was fitted on vectors with $dimensions dimensions."
-      )
-    }
-
-    val values     = rotation.fold(vector)(_.rotate(vector))
-    val code       = new Array[Byte](dimensions)
-    var correction = 0d
-    var i          = 0
-    while (i < dimensions) {
-      val value     = values(i)
-      val offset    = value - minimum
-      val step      = math.round(offset / scale).max(0).min(255)
-      val quantized = scale * step
-      code(i) = step.toByte
-      correction += minimum * (value - minimum / 2) + (offset - quantized) * quantized
-      i += 1
-    }
-
-    Sq8Vector(code, scale, correction.toFloat)
+  private def encode(quantizer: CoreScalarQuantizer, vector: Array[Float]): Sq8Vector = {
+    val encoded = quantizer.encode(vector)
+    Sq8Vector(encoded.code, encoded.scale, encoded.correction)
   }
 }

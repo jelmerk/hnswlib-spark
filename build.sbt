@@ -2,7 +2,7 @@ import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
 
-val hnswLibVersion = "1.2.5"
+val hnswLibVersion = "1.2.5-1-e00677e8-SNAPSHOT"
 val sparkVersion   = settingKey[String]("Spark version")
 val venvFolder     = settingKey[String]("Venv folder")
 val pythonVersion  = settingKey[String]("Python version")
@@ -83,6 +83,7 @@ ThisBuild / crossScalaVersions := {
 }
 
 ThisBuild / resolvers += "Local Maven Repository" at "file://" + Path.userHome.absolutePath + "/.m2/repository"
+ThisBuild / resolvers += "Sonatype Central snapshots" at "https://central.sonatype.com/repository/maven-snapshots/"
 
 ThisBuild / scapegoatIgnoredFiles := Seq(".*/src_managed/.*")
 
@@ -127,8 +128,6 @@ lazy val uberJar = (project in file("hnswlib-spark"))
     name := s"hnswlib-spark-uberjar_${sparkVersion.value.split('.').take(2).mkString("_")}",
     noPublishSettings,
     autoScalaLibrary := false,
-    compileOrder     := CompileOrder.JavaThenScala,
-    javacOptions ++= Seq("--add-modules", "jdk.incubator.vector"),
     Compile / unmanagedResourceDirectories += baseDirectory.value / "src" / "main" / "python",
     Compile / unmanagedResources / includeFilter := {
       val pythonSrcDir = baseDirectory.value / "src" / "main" / "python"
