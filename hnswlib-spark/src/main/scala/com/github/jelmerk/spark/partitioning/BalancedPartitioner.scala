@@ -7,6 +7,7 @@ import scala.reflect.runtime.universe.TypeTag
 import scala.util.Random
 
 import com.github.jelmerk.hnswlib.scala.Index
+import com.github.jelmerk.spark.knn.DistanceFunctionNames
 import org.apache.hadoop.fs.Path
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.{Estimator, Model}
@@ -24,16 +25,10 @@ import org.apache.spark.storage.StorageLevel
 import org.json4s._
 import org.json4s.jackson.Serialization
 
-/** The distance functions the partitioner supports. */
-private[partitioning] object Distances {
-  val Euclidean    = "euclidean"
-  val Cosine       = "cosine"
-  val InnerProduct = "inner-product"
-
-  val All: Seq[String] = Seq(Euclidean, Cosine, InnerProduct)
-}
-
 private[partitioning] trait BalancedPartitionerModelParams extends Params with HasFeaturesCol {
+
+  private val SupportedDistances =
+    Array(DistanceFunctionNames.Euclidean, DistanceFunctionNames.Cosine, DistanceFunctionNames.InnerProduct)
 
   /** Param for the distance function the index uses. One of `euclidean`, `cosine` or `inner-product`. `inner-product`
     * assumes vectors of unit length. Default: `cosine`
@@ -44,7 +39,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
     this,
     "distanceFunction",
     "distance function, one of euclidean, cosine or inner-product",
-    ParamValidators.inArray(Distances.All.toArray)
+    ParamValidators.inArray(SupportedDistances)
   )
 
   /** @group getParam */
@@ -130,7 +125,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
   final def getProbeEpsilon: Double = $(probeEpsilon)
 
   setDefault(
-    distanceFunction   -> Distances.Cosine,
+    distanceFunction   -> DistanceFunctionNames.Cosine,
     partitionCol       -> "partition",
     queryPartitionsCol -> "partitions",
     probeStrategy      -> Routing.Adaptive,
@@ -140,7 +135,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
     probeEpsilon       -> 0.1
   )
 
-  protected def isSpherical: Boolean = getDistanceFunction != Distances.Euclidean
+  protected def isSpherical: Boolean = getDistanceFunction != DistanceFunctionNames.Euclidean
 
   protected def validateFeatures(schema: StructType): Unit = {
     if (!schema.fieldNames.contains(getFeaturesCol)) {
