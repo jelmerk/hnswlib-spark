@@ -24,6 +24,15 @@ import org.apache.spark.storage.StorageLevel
 import org.json4s._
 import org.json4s.jackson.Serialization
 
+/** The distance functions the partitioner supports. */
+private[partitioning] object Distances {
+  val Euclidean    = "euclidean"
+  val Cosine       = "cosine"
+  val InnerProduct = "inner-product"
+
+  val All: Seq[String] = Seq(Euclidean, Cosine, InnerProduct)
+}
+
 private[partitioning] trait BalancedPartitionerModelParams extends Params with HasFeaturesCol {
 
   /** Param for the distance function the index uses. One of `euclidean`, `cosine` or `inner-product`. `inner-product`
@@ -35,7 +44,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
     this,
     "distanceFunction",
     "distance function, one of euclidean, cosine or inner-product",
-    ParamValidators.inArray(Array("euclidean", "cosine", "inner-product"))
+    ParamValidators.inArray(Distances.All.toArray)
   )
 
   /** @group getParam */
@@ -121,15 +130,17 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
   final def getProbeEpsilon: Double = $(probeEpsilon)
 
   setDefault(
-    distanceFunction   -> "cosine",
+    distanceFunction   -> Distances.Cosine,
     partitionCol       -> "partition",
     queryPartitionsCol -> "partitions",
-    probeStrategy      -> "adaptive",
+    probeStrategy      -> Routing.Adaptive,
     numProbe           -> 4,
     minProbe           -> 1,
     maxProbe           -> 8,
     probeEpsilon       -> 0.1
   )
+
+  protected def isSpherical: Boolean = getDistanceFunction != Distances.Euclidean
 
   protected def validateFeatures(schema: StructType): Unit = {
     if (!schema.fieldNames.contains(getFeaturesCol)) {
@@ -399,7 +410,7 @@ class BalancedPartitioner(override val uid: String)
       throw new IllegalArgumentException("numPartitions must be set.")
     }
 
-    val spherical = getDistanceFunction != "euclidean"
+    val spherical = isSpherical
     val extract   = VectorExtraction.extractor(dataset.schema(getFeaturesCol).dataType, getFeaturesCol)
     val column    = getFeaturesCol
 
@@ -679,7 +690,7 @@ class BalancedPartitionerModel private[partitioning] (
     */
   override def transform(dataset: Dataset[_]): DataFrame = {
     transformSchema(dataset.schema, logging = true)
-    if (getProbeStrategy == "adaptive" && getMinProbe > getMaxProbe) {
+    if (getProbeStrategy == Routing.Adaptive && getMinProbe > getMaxProbe) {
       throw new IllegalArgumentException(s"minProbe ($getMinProbe) must not exceed maxProbe ($getMaxProbe).")
     }
 
@@ -784,8 +795,6 @@ class BalancedPartitionerModel private[partitioning] (
     val param = getParam(name).asInstanceOf[Param[Any]]
     setDefault(param, param.jsonDecode(json))
   }
-
-  private def isSpherical: Boolean = getDistanceFunction != "euclidean"
 }
 
 private[partitioning] final case class ClusterData(cluster: Int, partition: Int, size: Long, centroid: Array[Double])

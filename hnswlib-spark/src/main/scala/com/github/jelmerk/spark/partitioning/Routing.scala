@@ -5,7 +5,10 @@ import scala.collection.mutable
 /** Selects the partitions a query is sent to, by walking the fine clusters from nearest to farthest. */
 private[partitioning] object Routing {
 
-  val Strategies: Set[String] = Set("fixed", "adaptive")
+  val Fixed    = "fixed"
+  val Adaptive = "adaptive"
+
+  val Strategies: Set[String] = Set(Fixed, Adaptive)
 
   private val InitialCandidates = 64
   private val CandidateGrowth   = 4
@@ -86,9 +89,9 @@ private[partitioning] object Routing {
       epsilon: Double
   ): Option[Array[Int]] = {
     val limit = strategy match {
-      case "fixed"    => numProbe
-      case "adaptive" => math.max(minProbe, maxProbe)
-      case other      => throw new IllegalArgumentException(s"Unknown probe strategy $other.")
+      case Fixed    => numProbe
+      case Adaptive => math.max(minProbe, maxProbe)
+      case other    => throw new IllegalArgumentException(s"Unknown probe strategy $other.")
     }
 
     if (clusters.isEmpty) {
@@ -100,7 +103,7 @@ private[partitioning] object Routing {
       var done      = false
       while (i < clusters.length && !done) {
         val partition = clusterPartitions(clusters(i))
-        if (strategy == "adaptive" && selected.size >= minProbe && distances(i) > threshold) done = true
+        if (strategy == Adaptive && selected.size >= minProbe && distances(i) > threshold) done = true
         else selected += partition
         done = done || selected.size >= limit
         i += 1
