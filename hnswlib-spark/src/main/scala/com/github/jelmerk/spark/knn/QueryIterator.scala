@@ -6,7 +6,7 @@ import scala.util.Try
 import scala.util.control.NonFatal
 
 import com.github.jelmerk.auth.TransportSecurity
-import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
+import com.github.jelmerk.index.{IndexClient, IndexClientFactory, ResultMapper}
 import com.github.jelmerk.registration.PartitionAndReplica
 import org.apache.spark.sql.Row
 
@@ -18,7 +18,8 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
     batchSize: Int,
     k: Int,
     vectorCol: String,
-    partitionsCol: Option[String]
+    partitionsCol: Option[String],
+    resultMapper: ResultMapper[TId, TDistance]
 ) extends Iterator[Row] {
 
   private var closed                                                     = false
@@ -33,7 +34,7 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
   private val delegate =
     records
       .grouped(batchSize)
-      .flatMap(batch => client.search(vectorCol, partitionsCol, batch, k))
+      .flatMap(batch => client.search(vectorCol, partitionsCol, batch, k, resultMapper))
 
   override def hasNext: Boolean = !closed && delegate.hasNext
 

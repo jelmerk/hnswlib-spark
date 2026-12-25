@@ -1,5 +1,6 @@
 package com.github.jelmerk.index
 
+import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.util.concurrent.{Executor, LinkedBlockingQueue, ThreadPoolExecutor, TimeUnit}
 import java.util.concurrent.atomic.LongAdder
@@ -24,6 +25,7 @@ import org.apache.hadoop.fs.Path
 
 class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
     index: Index[TId, TVector, TItem, TDistance],
+    labels: Option[LabelStore[TId]],
     hadoopConfiguration: Configuration,
     vectorCodec: Codec[TVector, Vector],
     idCodec: Codec[TId, Id],
@@ -54,6 +56,11 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
                 )
                 .asRuntimeException()
             )
+          case None if request.includeLabels && labels.isEmpty =>
+            failed = true
+            responseObserver.onError(
+              Status.FAILED_PRECONDITION.withDescription("The index holds no labels.").asRuntimeException()
+            )
           case None =>
             val started = System.nanoTime()
             val vector  = vectorCodec.decode(request.getVector)
@@ -61,11 +68,17 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
             searchNanos.add(System.nanoTime() - started)
             numSearches.increment()
 
+            val labelsOption = labels.filter(_ => request.includeLabels)
+
             val results = nearest.map { searchResult =>
-              val id       = idCodec.encode(searchResult.item.id)
+              val itemId   = searchResult.item.id
+              val id       = idCodec.encode(itemId)
               val distance = distanceCodec.encode(searchResult.distance)
 
-              Result(Some(id), Some(distance))
+              labelsOption.fold(Result(Some(id), Some(distance))) { store =>
+                val weight = if (store.hasWeights) Some(store.weight(itemId)) else None
+                Result(Some(id), Some(distance), Some(store.label(itemId)), weight)
+              }
             }
 
             responseObserver.onNext(SearchResponse(results))
@@ -93,16 +106,14 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
 
   override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future {
     try {
-      val path       = new Path(request.path)
-      val fileSystem = IndexFiles.fileSystem(path, hadoopConfiguration)
+      val indexBytes = write(request.path)(index.save)
 
-      val outputStream = fileSystem.create(path)
+      val labelBytes = Option(request.labelsPath).filter(_.nonEmpty).fold(0L) { labelsPath =>
+        val store = labels.getOrElse(throw new IllegalStateException("The index holds no labels."))
+        write(labelsPath)(store.save)
+      }
 
-      val countingOutputStream = new CountingOutputStream(outputStream)
-
-      index.save(countingOutputStream)
-
-      SaveIndexResponse(bytesWritten = countingOutputStream.getByteCount)
+      SaveIndexResponse(bytesWritten = indexBytes + labelBytes)
     } catch {
       case NonFatal(e) =>
         val causes =
@@ -114,8 +125,21 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
     }
   }
 
-  override def summary(request: SummaryRequest): Future[SummaryResponse] =
-    Future.successful(SummaryResponse(index.size, index.ramBytesUsed, numSearches.sum(), searchNanos.sum()))
+  private def write(file: String)(save: OutputStream => Unit): Long = {
+    val path = new Path(file)
+    val out  = new CountingOutputStream(IndexFiles.fileSystem(path, hadoopConfiguration).create(path))
+    try {
+      save(out)
+    } finally {
+      out.close()
+    }
+    out.getByteCount
+  }
+
+  override def summary(request: SummaryRequest): Future[SummaryResponse] = {
+    val ramBytesUsed = index.ramBytesUsed + labels.fold(0L)(_.ramBytesUsed)
+    Future.successful(SummaryResponse(index.size, ramBytesUsed, numSearches.sum(), searchNanos.sum()))
+  }
 }
 
 class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](
@@ -124,6 +148,7 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
     idCodec: Codec[TId, Id],
     distanceCodec: Codec[TDistance, Distance],
     index: Index[TId, TVector, TItem, TDistance],
+    labels: Option[LabelStore[TId]],
     hadoopConfig: Configuration,
     threads: Int,
     security: TransportSecurity
@@ -143,7 +168,7 @@ class IndexServer[TId, TVector, TItem <: Item[TId, TVector] with Product, TDista
   // Index files are saved on the thread that calls runQueuedWork, the Spark task thread, instead of a gRPC thread:
   // on Databricks dedicated compute Scala code cannot access Unity Catalog volumes from threads it starts itself, see
   // https://docs.databricks.com/aws/en/volumes/#limitations
-  private val service = new DefaultIndexService(index, hadoopConfig, vectorCodec, idCodec, distanceCodec)(
+  private val service = new DefaultIndexService(index, labels, hadoopConfig, vectorCodec, idCodec, distanceCodec)(
     ExecutionContext.fromExecutor(new Executor {
       override def execute(command: Runnable): Unit = queuedWork.put(command)
     })
@@ -197,6 +222,7 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
   def create(
       host: String,
       index: Index[TId, TVector, TItem, TDistance],
+      labels: Option[LabelStore[TId]],
       hadoopConfig: Configuration,
       threads: Int,
       security: TransportSecurity
@@ -207,6 +233,7 @@ class IndexServerFactory[TId, TVector, TItem <: Item[TId, TVector] with Product,
       idCodec,
       distanceCodec,
       index,
+      labels,
       hadoopConfig,
       threads,
       security
