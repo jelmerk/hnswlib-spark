@@ -1,11 +1,15 @@
-from typing import Any, Dict
+from typing import Any, Dict, TypeVar
 
 from pyspark.ml.wrapper import JavaEstimator, JavaModel
 from pyspark.ml.param.shared import (
     Params,
     Param,
     HasFeaturesCol,
+    HasLabelCol,
     HasPredictionCol,
+    HasProbabilityCol,
+    HasRawPredictionCol,
+    HasWeightCol,
     TypeConverters,
 )
 from pyspark.mllib.common import inherit_doc
@@ -21,10 +25,20 @@ from pyspark_hnsw.util import HnswLibMLReader, HnswLibMLReadable, _without_none
 __all__ = [
     "HnswSimilarity",
     "HnswSimilarityModel",
+    "HnswClassifier",
+    "HnswClassificationModel",
+    "HnswRegressor",
+    "HnswRegressionModel",
     "BruteForceSimilarity",
     "BruteForceSimilarityModel",
+    "BruteForceClassifier",
+    "BruteForceClassificationModel",
+    "BruteForceRegressor",
+    "BruteForceRegressionModel",
     "HnswLibMLReader",
 ]
+
+P = TypeVar("P", bound=Params)
 
 
 class KnnModel(JavaModel):
@@ -64,6 +78,13 @@ class _KnnModelParams(HasFeaturesCol, HasPredictionCol):
         typeConverter=TypeConverters.toString,
     )
 
+    queryIdentifierCol: Param[str] = Param(
+        Params._dummy(),
+        "queryIdentifierCol",
+        "the column name for the query identifier, a neighbor with the same identifier as the query is left out",
+        typeConverter=TypeConverters.toString,
+    )
+
     k: Param[int] = Param(
         Params._dummy(),
         "k",
@@ -80,6 +101,12 @@ class _KnnModelParams(HasFeaturesCol, HasPredictionCol):
         Gets the value of queryPartitionsCol or its default value.
         """
         return self.getOrDefault(self.queryPartitionsCol)
+
+    def getQueryIdentifierCol(self) -> str:
+        """
+        Gets the value of queryIdentifierCol or its default value.
+        """
+        return self.getOrDefault(self.queryIdentifierCol)
 
     def getK(self) -> int:
         """
@@ -271,6 +298,12 @@ class BruteForceSimilarityModel(
         """
         return self._set(queryPartitionsCol=value)
 
+    def setQueryIdentifierCol(self, value: str) -> "BruteForceSimilarityModel":
+        """
+        Sets the value of :py:attr:`queryIdentifierCol`.
+        """
+        return self._set(queryIdentifierCol=value)
+
     def setK(self, value: int) -> "BruteForceSimilarityModel":
         """
         Sets the value of :py:attr:`k`.
@@ -313,6 +346,7 @@ class BruteForceSimilarity(
         identifierCol="id",
         partitionCol=None,
         queryPartitionsCol=None,
+        queryIdentifierCol=None,
         numThreads=None,
         featuresCol="features",
         predictionCol="prediction",
@@ -345,6 +379,12 @@ class BruteForceSimilarity(
         Sets the value of :py:attr:`queryPartitionsCol`.
         """
         return self._set(queryPartitionsCol=value)
+
+    def setQueryIdentifierCol(self, value: str) -> "BruteForceSimilarity":
+        """
+        Sets the value of :py:attr:`queryIdentifierCol`.
+        """
+        return self._set(queryIdentifierCol=value)
 
     def setNumThreads(self, value: int) -> "BruteForceSimilarity":
         """
@@ -400,6 +440,7 @@ class BruteForceSimilarity(
         self,
         identifierCol="id",
         queryPartitionsCol=None,
+        queryIdentifierCol=None,
         partitionCol=None,
         numThreads=None,
         featuresCol="features",
@@ -435,6 +476,12 @@ class HnswSimilarityModel(
         Sets the value of :py:attr:`queryPartitionsCol`.
         """
         return self._set(queryPartitionsCol=value)
+
+    def setQueryIdentifierCol(self, value: str) -> "HnswSimilarityModel":
+        """
+        Sets the value of :py:attr:`queryIdentifierCol`.
+        """
+        return self._set(queryIdentifierCol=value)
 
     def setK(self, value: int) -> "HnswSimilarityModel":
         """
@@ -476,6 +523,7 @@ class HnswSimilarity(
         identifierCol="id",
         partitionCol=None,
         queryPartitionsCol=None,
+        queryIdentifierCol=None,
         numThreads=None,
         featuresCol="features",
         predictionCol="prediction",
@@ -511,6 +559,12 @@ class HnswSimilarity(
         Sets the value of :py:attr:`queryPartitionsCol`.
         """
         return self._set(queryPartitionsCol=value)
+
+    def setQueryIdentifierCol(self, value: str) -> "HnswSimilarity":
+        """
+        Sets the value of :py:attr:`queryIdentifierCol`.
+        """
+        return self._set(queryIdentifierCol=value)
 
     def setNumThreads(self, value: int) -> "HnswSimilarity":
         """
@@ -585,6 +639,7 @@ class HnswSimilarity(
         identifierCol="id",
         partitionCol=None,
         queryPartitionsCol=None,
+        queryIdentifierCol=None,
         numThreads=None,
         featuresCol="features",
         predictionCol="prediction",
@@ -604,5 +659,627 @@ class HnswSimilarity(
         return HnswSimilarityModel(java_model)
 
 
+# noinspection PyPep8Naming
+@inherit_doc
+class _KnnPredictionModelParams(_KnnModelParams):
+    """
+    Params for knn classifiers, knn regressors and their models.
+    """
+
+    weighting: Param[str] = Param(
+        Params._dummy(),
+        "weighting",
+        "how the votes of the neighbors are weighted, uniform or distance",
+        typeConverter=TypeConverters.toString,
+    )
+
+    neighborsCol: Param[str] = Param(
+        Params._dummy(),
+        "neighborsCol",
+        "the column name for the neighbors of the query",
+        typeConverter=TypeConverters.toString,
+    )
+
+    def __init__(self, *args: Any) -> None:
+        super(_KnnPredictionModelParams, self).__init__(*args)
+        self._setDefault(weighting="uniform")
+
+    def getWeighting(self) -> str:
+        """
+        Gets the value of weighting or its default value.
+        """
+        return self.getOrDefault(self.weighting)
+
+    def getNeighborsCol(self) -> str:
+        """
+        Gets the value of neighborsCol or its default value.
+        """
+        return self.getOrDefault(self.neighborsCol)
+
+
+# noinspection PyPep8Naming
+@inherit_doc
+class _KnnClassificationModelParams(
+    _KnnPredictionModelParams, HasRawPredictionCol, HasProbabilityCol
+):
+    """
+    Params for knn classifiers and their models.
+    """
+
+
+# noinspection PyPep8Naming
+@inherit_doc
+class _KnnRegressionModelParams(_KnnPredictionModelParams):
+    """
+    Params for knn regressors and their models.
+    """
+
+
+# noinspection PyPep8Naming
+class _KnnModelSetters:
+    """
+    Setters for the params of knn models.
+    """
+
+    def setQueryPartitionsCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`queryPartitionsCol`.
+        """
+        return self._set(queryPartitionsCol=value)
+
+    def setQueryIdentifierCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`queryIdentifierCol`.
+        """
+        return self._set(queryIdentifierCol=value)
+
+    def setK(self: P, value: int) -> P:
+        """
+        Sets the value of :py:attr:`k`.
+        """
+        return self._set(k=value)
+
+    def setPredictionCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`predictionCol`.
+        """
+        return self._set(predictionCol=value)
+
+    def setFeaturesCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`featuresCol`.
+        """
+        return self._set(featuresCol=value)
+
+
+# noinspection PyPep8Naming
+class _KnnPredictionModelSetters(_KnnModelSetters):
+    """
+    Setters for the params of knn classification and regression models.
+    """
+
+    def setWeighting(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`weighting`.
+        """
+        return self._set(weighting=value)
+
+    def setNeighborsCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`neighborsCol`.
+        """
+        return self._set(neighborsCol=value)
+
+
+# noinspection PyPep8Naming
+class _KnnClassificationModelSetters(_KnnPredictionModelSetters):
+    """
+    Setters for the params of knn classification models.
+    """
+
+    def setRawPredictionCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`rawPredictionCol`.
+        """
+        return self._set(rawPredictionCol=value)
+
+    def setProbabilityCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`probabilityCol`.
+        """
+        return self._set(probabilityCol=value)
+
+
+# noinspection PyPep8Naming
+class _KnnPredictorSetters(_KnnPredictionModelSetters):
+    """
+    Setters for the params of knn classifiers and regressors.
+    """
+
+    def setIdentifierCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`identifierCol`.
+        """
+        return self._set(identifierCol=value)
+
+    def setPartitionCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`partitionCol`.
+        """
+        return self._set(partitionCol=value)
+
+    def setNumThreads(self: P, value: int) -> P:
+        """
+        Sets the value of :py:attr:`numThreads`.
+        """
+        return self._set(numThreads=value)
+
+    def setNumPartitions(self: P, value: int) -> P:
+        """
+        Sets the value of :py:attr:`numPartitions`.
+        """
+        return self._set(numPartitions=value)
+
+    def setNumReplicas(self: P, value: int) -> P:
+        """
+        Sets the value of :py:attr:`numReplicas`.
+        """
+        return self._set(numReplicas=value)
+
+    def setDistanceFunction(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`distanceFunction`.
+        """
+        return self._set(distanceFunction=value)
+
+    def setInitialModelPath(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`initialModelPath`.
+        """
+        return self._set(initialModelPath=value)
+
+    def setLabelCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`labelCol`.
+        """
+        return self._set(labelCol=value)
+
+    def setWeightCol(self: P, value: str) -> P:
+        """
+        Sets the value of :py:attr:`weightCol`.
+        """
+        return self._set(weightCol=value)
+
+
+# noinspection PyPep8Naming
+class _KnnClassifierSetters(_KnnPredictorSetters, _KnnClassificationModelSetters):
+    """
+    Setters for the params of knn classifiers.
+    """
+
+
+# noinspection PyPep8Naming
+class _HnswSetters:
+    """
+    Setters for the params of hnsw estimators.
+    """
+
+    def setM(self: P, value: int) -> P:
+        """
+        Sets the value of :py:attr:`m`.
+        """
+        return self._set(m=value)
+
+    def setEf(self: P, value: int) -> P:
+        """
+        Sets the value of :py:attr:`ef`.
+        """
+        return self._set(ef=value)
+
+    def setEfConstruction(self: P, value: int) -> P:
+        """
+        Sets the value of :py:attr:`efConstruction`.
+        """
+        return self._set(efConstruction=value)
+
+
+class KnnClassificationModel(KnnModel):
+    @property
+    def numClasses(self) -> int:
+        """
+        Number of classes the model predicts.
+        """
+        assert self._java_obj is not None
+        return self._call_java("numClasses")
+
+
+# noinspection PyPep8Naming
+class HnswClassificationModel(
+    KnnClassificationModel,
+    _KnnClassificationModelParams,
+    _KnnClassificationModelSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["HnswClassificationModel"],
+):
+    """
+    Model fitted by HnswClassifier.
+    """
+
+    _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswClassificationModel"
+
+
+# noinspection PyPep8Naming
+@inherit_doc
+class HnswClassifier(
+    JavaEstimator[HnswClassificationModel],
+    _HnswParams,
+    _KnnClassificationModelParams,
+    HasLabelCol,
+    HasWeightCol,
+    _HnswSetters,
+    _KnnClassifierSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["HnswClassifier"],
+):
+    """
+    Classifies items by a vote of their approximate nearest neighbours.
+    """
+
+    _input_kwargs: Dict[str, Any]
+
+    _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswClassifier"
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def __init__(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        rawPredictionCol="rawPrediction",
+        probabilityCol="probability",
+        m=16,
+        ef=200,
+        efConstruction=200,
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ):
+        super(HnswClassifier, self).__init__()
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
+
+        kwargs = self._input_kwargs
+        self.setParams(**kwargs)
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def setParams(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        rawPredictionCol="rawPrediction",
+        probabilityCol="probability",
+        m=16,
+        ef=200,
+        efConstruction=200,
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ) -> "HnswClassifier":
+        kwargs = self._input_kwargs
+        return self._set(**_without_none(kwargs))
+
+    def _create_model(self, java_model) -> HnswClassificationModel:
+        return HnswClassificationModel(java_model)
+
+
+# noinspection PyPep8Naming
+class HnswRegressionModel(
+    KnnModel,
+    _KnnRegressionModelParams,
+    _KnnPredictionModelSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["HnswRegressionModel"],
+):
+    """
+    Model fitted by HnswRegressor.
+    """
+
+    _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswRegressionModel"
+
+
+# noinspection PyPep8Naming
+@inherit_doc
+class HnswRegressor(
+    JavaEstimator[HnswRegressionModel],
+    _HnswParams,
+    _KnnRegressionModelParams,
+    HasLabelCol,
+    HasWeightCol,
+    _HnswSetters,
+    _KnnPredictorSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["HnswRegressor"],
+):
+    """
+    Predicts a value for items from the labels of their approximate nearest neighbours.
+    """
+
+    _input_kwargs: Dict[str, Any]
+
+    _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswRegressor"
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def __init__(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        m=16,
+        ef=200,
+        efConstruction=200,
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ):
+        super(HnswRegressor, self).__init__()
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
+
+        kwargs = self._input_kwargs
+        self.setParams(**kwargs)
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def setParams(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        m=16,
+        ef=200,
+        efConstruction=200,
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ) -> "HnswRegressor":
+        kwargs = self._input_kwargs
+        return self._set(**_without_none(kwargs))
+
+    def _create_model(self, java_model) -> HnswRegressionModel:
+        return HnswRegressionModel(java_model)
+
+
+# noinspection PyPep8Naming
+class BruteForceClassificationModel(
+    KnnClassificationModel,
+    _KnnClassificationModelParams,
+    _KnnClassificationModelSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["BruteForceClassificationModel"],
+):
+    """
+    Model fitted by BruteForceClassifier.
+    """
+
+    _java_class = (
+        "com.github.jelmerk.spark.knn.bruteforce.BruteForceClassificationModel"
+    )
+
+
+# noinspection PyPep8Naming
+@inherit_doc
+class BruteForceClassifier(
+    JavaEstimator[BruteForceClassificationModel],
+    _KnnParams,
+    _KnnClassificationModelParams,
+    HasLabelCol,
+    HasWeightCol,
+    _KnnClassifierSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["BruteForceClassifier"],
+):
+    """
+    Classifies items by a vote of their exact nearest neighbours.
+    """
+
+    _input_kwargs: Dict[str, Any]
+
+    _java_class = "com.github.jelmerk.spark.knn.bruteforce.BruteForceClassifier"
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def __init__(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        rawPredictionCol="rawPrediction",
+        probabilityCol="probability",
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ):
+        super(BruteForceClassifier, self).__init__()
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
+
+        kwargs = self._input_kwargs
+        self.setParams(**kwargs)
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def setParams(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        rawPredictionCol="rawPrediction",
+        probabilityCol="probability",
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ) -> "BruteForceClassifier":
+        kwargs = self._input_kwargs
+        return self._set(**_without_none(kwargs))
+
+    def _create_model(self, java_model) -> BruteForceClassificationModel:
+        return BruteForceClassificationModel(java_model)
+
+
+# noinspection PyPep8Naming
+class BruteForceRegressionModel(
+    KnnModel,
+    _KnnRegressionModelParams,
+    _KnnPredictionModelSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["BruteForceRegressionModel"],
+):
+    """
+    Model fitted by BruteForceRegressor.
+    """
+
+    _java_class = "com.github.jelmerk.spark.knn.bruteforce.BruteForceRegressionModel"
+
+
+# noinspection PyPep8Naming
+@inherit_doc
+class BruteForceRegressor(
+    JavaEstimator[BruteForceRegressionModel],
+    _KnnParams,
+    _KnnRegressionModelParams,
+    HasLabelCol,
+    HasWeightCol,
+    _KnnPredictorSetters,
+    JavaMLWritable,
+    HnswLibMLReadable["BruteForceRegressor"],
+):
+    """
+    Predicts a value for items from the labels of their exact nearest neighbours.
+    """
+
+    _input_kwargs: Dict[str, Any]
+
+    _java_class = "com.github.jelmerk.spark.knn.bruteforce.BruteForceRegressor"
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def __init__(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ):
+        super(BruteForceRegressor, self).__init__()
+        self._java_obj = self._new_java_obj(self._java_class, self.uid)
+
+        kwargs = self._input_kwargs
+        self.setParams(**kwargs)
+
+    # noinspection PyUnusedLocal
+    @keyword_only
+    def setParams(
+        self,
+        identifierCol="id",
+        partitionCol=None,
+        queryPartitionsCol=None,
+        queryIdentifierCol=None,
+        numThreads=None,
+        featuresCol="features",
+        predictionCol="prediction",
+        labelCol="label",
+        weightCol=None,
+        weighting="uniform",
+        neighborsCol=None,
+        numPartitions=None,
+        numReplicas=0,
+        k=5,
+        distanceFunction="cosine",
+        initialModelPath=None,
+    ) -> "BruteForceRegressor":
+        kwargs = self._input_kwargs
+        return self._set(**_without_none(kwargs))
+
+    def _create_model(self, java_model) -> BruteForceRegressionModel:
+        return BruteForceRegressionModel(java_model)
+
+
 HnswSimilarityModelImpl = HnswSimilarityModel
+HnswClassificationModelImpl = HnswClassificationModel
+HnswRegressionModelImpl = HnswRegressionModel
 BruteForceSimilarityModelImpl = BruteForceSimilarityModel
+BruteForceClassificationModelImpl = BruteForceClassificationModel
+BruteForceRegressionModelImpl = BruteForceRegressionModel

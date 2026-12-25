@@ -95,6 +95,9 @@ them
 
 - `predictionCol` - the column the nearest neighbors are written to. Defaults to `prediction`
 
+- `queryIdentifierCol` - the column with the identifier of each query, to leave a query out of its own neighbors, see
+  [Querying](#querying)
+
 - `initialModelPath` - the path of a saved model to add the items to, see
   [Appending to an existing index](#appending-to-an-existing-index)
 
@@ -180,6 +183,10 @@ The query DataFrame (e.g., queries) must contain one column:
 The output DataFrame produced by transform includes an additional column, `prediction` by default. It contains an array
 of up to `k` structs, each with a `neighbor` and a `distance` field. `neighbor` is the identifier of the matched item,
 and `distance` is its distance to the query. Smaller distances mean the item is closer to the query.
+
+When you query the items that are in the index, every item finds itself as its own nearest neighbor. Set
+`queryIdentifierCol` to the column holding the identifier of each query to leave the query out of its neighbors. The
+column must have the same type as the identifiers in the index.
 
 ## Saving and loading the model
 

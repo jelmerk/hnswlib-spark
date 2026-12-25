@@ -62,7 +62,7 @@ class LabeledIndexSpec extends AnyWordSpec with SharedSparkContext {
     val client = impl.clientFactory.create(impl.indexAddresses, impl.servingJob.security)
     try {
       val query = new GenericRowWithSchema(Array(Seq(0f, 0f)), new StructType().add("vector", ArrayType(FloatType)))
-      client.search("vector", None, Seq(query), k, LabelsResultMapper).next().getSeq[(Int, Double, Double)](1)
+      client.search("vector", None, None, Seq(query), k, LabelsResultMapper).next().getSeq[(Int, Double, Double)](1)
     } finally {
       client.shutdown()
     }

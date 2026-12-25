@@ -19,6 +19,7 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
     k: Int,
     vectorCol: String,
     partitionsCol: Option[String],
+    identifierCol: Option[String],
     resultMapper: ResultMapper[TId, TDistance]
 ) extends Iterator[Row] {
 
@@ -34,7 +35,7 @@ private[knn] class QueryIterator[TId, TVector, TDistance](
   private val delegate =
     records
       .grouped(batchSize)
-      .flatMap(batch => client.search(vectorCol, partitionsCol, batch, k, resultMapper))
+      .flatMap(batch => client.search(vectorCol, partitionsCol, identifierCol, batch, k, resultMapper))
 
   override def hasNext: Boolean = !closed && delegate.hasNext
 

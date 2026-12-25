@@ -27,6 +27,7 @@ class QueryIteratorSpec extends AnyWordSpec {
     override def search(
         vectorColumn: String,
         queryPartitionsColumn: Option[String],
+        queryIdentifierColumn: Option[String],
         batch: Seq[Row],
         k: Int,
         resultMapper: ResultMapper[Int, Float]
@@ -67,6 +68,7 @@ class QueryIteratorSpec extends AnyWordSpec {
           5,
           "vector",
           None,
+          None,
           new SimilarityResultMapper[Int, Float]
         )
 
@@ -90,6 +92,7 @@ class QueryIteratorSpec extends AnyWordSpec {
           5,
           "vector",
           None,
+          None,
           new SimilarityResultMapper[Int, Float]
         )
 
@@ -110,6 +113,7 @@ class QueryIteratorSpec extends AnyWordSpec {
           1000,
           5,
           "vector",
+          None,
           None,
           new SimilarityResultMapper[Int, Float]
         )
@@ -135,6 +139,7 @@ class QueryIteratorSpec extends AnyWordSpec {
           5,
           "vector",
           None,
+          None,
           new SimilarityResultMapper[Int, Float]
         )
 
@@ -151,6 +156,7 @@ class QueryIteratorSpec extends AnyWordSpec {
         override def search(
             vectorColumn: String,
             queryPartitionsColumn: Option[String],
+            queryIdentifierColumn: Option[String],
             batch: Seq[Row],
             k: Int,
             resultMapper: ResultMapper[Int, Float]
@@ -170,6 +176,7 @@ class QueryIteratorSpec extends AnyWordSpec {
           1000,
           5,
           "vector",
+          None,
           None,
           new SimilarityResultMapper[Int, Float]
         )

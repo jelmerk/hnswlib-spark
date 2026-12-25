@@ -134,18 +134,8 @@ private[knn] class BruteForceSimilarityModelImpl[
 
 object BruteForceSimilarity extends DefaultParamsReadable[BruteForceSimilarity]
 
-/** Nearest neighbor search using a brute force approach. This will be very slow. It is in most cases not recommended
-  * for production use. But can be used to determine the accuracy of an approximative index.
-  *
-  * @param uid
-  *   identifier
-  */
-class BruteForceSimilarity(override val uid: String)
-    extends KnnAlgorithm[BruteForceSimilarityModel](uid)
-    with BruteForceModelCreator
-    with BruteForceIndexLoader {
-
-  def this() = this(Identifiable.randomUID("brute_force"))
+/** Builds brute force indices. */
+private[bruteforce] trait BruteForceIndexCreator extends IndexCreator with BruteForceIndexType {
 
   override protected def createIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](
       dimensions: Int,
@@ -161,6 +151,21 @@ class BruteForceSimilarity(override val uid: String)
   override protected def emptyIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance]
       : BruteForceIndex[TId, TVector, TItem, TDistance] =
     BruteForceIndex.empty[TId, TVector, TItem, TDistance]
+}
+
+/** Nearest neighbor search using a brute force approach. This will be very slow. It is in most cases not recommended
+  * for production use. But can be used to determine the accuracy of an approximative index.
+  *
+  * @param uid
+  *   identifier
+  */
+class BruteForceSimilarity(override val uid: String)
+    extends KnnAlgorithm[BruteForceSimilarityModel](uid)
+    with BruteForceIndexCreator
+    with BruteForceModelCreator
+    with BruteForceIndexLoader {
+
+  def this() = this(Identifiable.randomUID("brute_force"))
 
   override def copy(extra: ParamMap): BruteForceSimilarity = defaultCopy(extra)
 }
