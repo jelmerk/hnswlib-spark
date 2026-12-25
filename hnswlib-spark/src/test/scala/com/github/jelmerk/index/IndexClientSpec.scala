@@ -165,7 +165,7 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
           client.partitionSummaries()
           proxy.blackholed = true
 
-          val results = client.search("vector", None, Seq(Row(1)), 1, new SimilarityResultMapper[Int, Float])
+          val results = client.search("vector", None, None, Seq(Row(1)), 1, new SimilarityResultMapper[Int, Float])
 
           failAfter(Span(30, Seconds)) {
             an[Exception] should be thrownBy results.next()
@@ -184,7 +184,14 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
 
       try {
         val exception = intercept[IllegalArgumentException] {
-          client.search("vector", Some("partitions"), Seq(queryRow(null)), 1, new SimilarityResultMapper[Int, Float])
+          client.search(
+            "vector",
+            Some("partitions"),
+            None,
+            Seq(queryRow(null)),
+            1,
+            new SimilarityResultMapper[Int, Float]
+          )
         }
         exception.getMessage should be("Query partitions column partitions is null.")
       } finally {
@@ -200,6 +207,7 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
           client.search(
             "vector",
             Some("partitions"),
+            None,
             Seq(queryRow(Seq(0, 2))),
             1,
             new SimilarityResultMapper[Int, Float]
@@ -232,7 +240,7 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
         )
 
         try {
-          val results = client.search("vector", None, Seq(Row(1)), 1, new SimilarityResultMapper[Int, Float])
+          val results = client.search("vector", None, None, Seq(Row(1)), 1, new SimilarityResultMapper[Int, Float])
 
           failAfter(Span(30, Seconds)) {
             an[IllegalStateException] should be thrownBy results.next()

@@ -74,7 +74,8 @@ private final case class ModelParameters(
     partitionedByColumn: Option[Boolean],
     distanceFunction: Option[String],
     quantizerFingerprint: Option[String] = None,
-    hasLabels: Option[Boolean] = None
+    hasLabels: Option[Boolean] = None,
+    otherParams: Option[Map[String, String]] = None
 )
 
 /** Columns holding the label and instance weight that the index servers keep for every item.
@@ -154,6 +155,21 @@ private[knn] trait IndexCreator extends IndexType {
       TItem <: Item[TId, TVector] with Product,
       TDistance
   ]: TIndex[TId, TVector, TItem, TDistance]
+
+  /** Prepares an index loaded from the initial model for adding items to it.
+    *
+    * @param index
+    *   the index loaded from the initial model
+    * @param items
+    *   the items that will be added to the index
+    * @return
+    *   the index to add the items to
+    */
+  @annotation.nowarn("cat=unused-params")
+  protected def prepareInitialIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](
+      index: TIndex[TId, TVector, TItem, TDistance],
+      items: Seq[TItem]
+  ): TIndex[TId, TVector, TItem, TDistance] = index
 }
 
 private[knn] trait IndexLoader extends IndexType {
@@ -258,6 +274,17 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
   /** @group getParam */
   final def getQueryPartitionsCol: String = $(queryPartitionsCol)
 
+  /** Param for the column name for the query identifier. When set, a neighbor with the same identifier as the query is
+    * left out of its neighbors.
+    *
+    * @group param
+    */
+  final val queryIdentifierCol =
+    new Param[String](this, "queryIdentifierCol", "column name for the query identifier")
+
+  /** @group getParam */
+  final def getQueryIdentifierCol: String = $(queryIdentifierCol)
+
   /** Param for number of neighbors to find (> 0). Default: 5
     *
     * @group param
@@ -273,36 +300,49 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
     featuresCol   -> "features"
   )
 
-  /** Validates the input schema and appends a prediction column to it.
-    *
-    * @param schema
-    *   The input schema of the dataset.
-    * @param identifierDataType
-    *   The type of the identifier column
-    * @return
-    *   The transformed schema with an added column for predictions.
-    * @throws java.lang.IllegalArgumentException
-    *   If the output column (prediction column) already exists in the input schema.
-    */
-  protected def validateAndTransformSchema(schema: StructType, identifierDataType: DataType): StructType = {
+  /** The fields appended to the input schema, in the order of the values the result mapper appends to each row. */
+  protected def outputFields(schema: StructType, identifierDataType: DataType): Seq[StructField] =
+    Seq(neighborsField(schema, identifierDataType, getPredictionCol))
 
+  /** A field holding the neighbors of a query as an array of `(neighbor, distance)` structs. */
+  protected final def neighborsField(schema: StructType, identifierDataType: DataType, name: String): StructField = {
     val distanceType = schema(getFeaturesCol).dataType match {
       case ArrayType(FloatType, _)      => FloatType
       case t if Sq8Vector.isDataType(t) => FloatType
       case _                            => DoubleType
     }
 
-    val predictionStruct = new StructType()
+    val neighborStruct = new StructType()
       .add("neighbor", identifierDataType, nullable = false)
       .add("distance", distanceType, nullable = false)
 
-    val neighborsField = StructField(getPredictionCol, new ArrayType(predictionStruct, containsNull = false))
+    StructField(name, new ArrayType(neighborStruct, containsNull = false))
+  }
 
-    if (schema.fieldNames.contains(getPredictionCol)) {
-      throw new IllegalArgumentException(s"Output column $getPredictionCol already exists.")
+  /** Validates the input schema and appends the output fields to it.
+    *
+    * @param schema
+    *   The input schema of the dataset.
+    * @param identifierDataType
+    *   The type of the identifier column
+    * @return
+    *   The transformed schema with the output fields added.
+    * @throws java.lang.IllegalArgumentException
+    *   If an output column already exists in the input schema, or is used for more than one output.
+    */
+  protected def validateAndTransformSchema(schema: StructType, identifierDataType: DataType): StructType = {
+    val fields = outputFields(schema, identifierDataType)
+
+    fields.map(_.name).foreach { name =>
+      if (schema.fieldNames.contains(name)) {
+        throw new IllegalArgumentException(s"Output column $name already exists.")
+      }
+      if (fields.count(_.name == name) > 1) {
+        throw new IllegalArgumentException(s"Output column $name is used for more than one output.")
+      }
     }
-    schema
-      .add(neighborsField)
+
+    StructType(schema.fields ++ fields)
   }
 }
 
@@ -379,6 +419,30 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
 }
 
 private[knn] object KnnModelWriter {
+
+  /** Params that [[ModelParameters]] holds in fields of their own. */
+  private val ParamsWithFields = Set(
+    "featuresCol",
+    "predictionCol",
+    "k",
+    "queryPartitionsCol",
+    "partitionedByColumn",
+    "distanceFunction",
+    "quantizerFingerprint",
+    "hasLabels"
+  )
+
+  /** The JSON encoded values of the params that are set on the model and have no field of their own. */
+  def otherParams(model: Params): Map[String, String] =
+    model
+      .extractParamMap()
+      .toSeq
+      .collect {
+        case ParamPair(param, value) if model.isSet(param) && !ParamsWithFields.contains(param.name) =>
+          param.name -> param.jsonEncode(value)
+      }
+      .toMap
+
   private implicit val format: Formats = DefaultFormats.withLong
 }
 
@@ -445,7 +509,8 @@ private[knn] class KnnModelWriter[
         partitionedByColumn = instance.get(instance.partitionedByColumn),
         distanceFunction = instance.get(instance.distanceFunction),
         quantizerFingerprint = instance.get(instance.quantizerFingerprint),
-        hasLabels = instance.get(instance.hasLabels)
+        hasLabels = instance.get(instance.hasLabels),
+        otherParams = Some(KnnModelWriter.otherParams(instance))
       )
     )
 
@@ -583,6 +648,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
     params.hasLabels.foreach(model.setHasLabels)
     params.distanceFunction.foreach(model.setDistanceFunction)
     params.quantizerFingerprint.foreach(model.setQuantizerFingerprint)
+    params.otherParams.foreach(model.setEncodedParams)
 
     params.queryPartitionsCol
       .fold(model)(model.setQueryPartitionsCol)
@@ -658,6 +724,9 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
 
   /** @group setParam */
+  def setQueryIdentifierCol(value: String): this.type = set(queryIdentifierCol, value)
+
+  /** @group setParam */
   def setFeaturesCol(value: String): this.type = set(featuresCol, value)
 
   /** @group setParam */
@@ -665,6 +734,17 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
 
   /** @group setParam */
   def setK(value: Int): this.type = set(k, value)
+
+  /** Sets params from their JSON encoded values, ignoring names this model has no param for. */
+  private[knn] def setEncodedParams(encoded: Map[String, String]): this.type = {
+    encoded.foreach { case (name, json) =>
+      if (hasParam(name)) {
+        val param = getParam(name)
+        set(param, param.jsonDecode(json))
+      }
+    }
+    this
+  }
 
   def isClosed: Boolean = servingJob.isClosed
 
@@ -821,6 +901,7 @@ private[knn] trait KnnModelOps[
     val k                  = getK
     val featuresCol        = getFeaturesCol
     val partitionsColOpt   = if (isDefined(queryPartitionsCol)) Some(getQueryPartitionsCol) else None
+    val identifierColOpt   = if (isDefined(queryIdentifierCol)) Some(getQueryIdentifierCol) else None
     val mapper             = resultMapper
 
     val outputSchema = transformSchema(dataset.schema)
@@ -838,6 +919,7 @@ private[knn] trait KnnModelOps[
           k,
           featuresCol,
           partitionsColOpt,
+          identifierColOpt,
           mapper
         )
         TaskContext.get().addTaskCompletionListener[Unit](_ => queryIterator.close())
@@ -896,6 +978,14 @@ private[knn] trait KnnModelOps[
     }
 
     val idDataType = ScalaReflection.encoderFor[TId].dataType
+
+    if (isDefined(queryIdentifierCol) && schema(getQueryIdentifierCol).dataType != idDataType) {
+      throw new IllegalArgumentException(
+        s"Column $getQueryIdentifierCol is of type ${schema(getQueryIdentifierCol).dataType.simpleString} " +
+          s"but the index holds identifiers of type ${idDataType.simpleString}."
+      )
+    }
+
     validateAndTransformSchema(schema, idDataType)
   }
 
@@ -920,6 +1010,9 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
   /** @group setParam */
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
+
+  /** @group setParam */
+  def setQueryIdentifierCol(value: String): this.type = set(queryIdentifierCol, value)
 
   /** @group setParam */
   def setFeaturesCol(value: String): this.type = set(featuresCol, value)
@@ -999,7 +1092,7 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
     quantizerFingerprintOption.fold(configured)(configured.setQuantizerFingerprint)
   }
 
-  private def initialModelMetadataOption(spark: SparkSession): Option[ModelMetaData] =
+  protected def initialModelMetadataOption(spark: SparkSession): Option[ModelMetaData] =
     Option(initialModelPath).filter(isSet).map(getOrDefault).map(ModelMetaData.load(_, spark))
 
   override def transformSchema(schema: StructType): StructType =
@@ -1176,21 +1269,6 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
       servingJob
     )
   }
-
-  /** Prepares an index loaded from the initial model for adding items to it.
-    *
-    * @param index
-    *   the index loaded from the initial model
-    * @param items
-    *   the items that will be added to the index
-    * @return
-    *   the index to add the items to
-    */
-  @annotation.nowarn("cat=unused-params")
-  protected def prepareInitialIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](
-      index: TIndex[TId, TVector, TItem, TDistance],
-      items: Seq[TItem]
-  ): TIndex[TId, TVector, TItem, TDistance] = index
 
   /** Reads the items with their label and weight from the dataset and partitions them over numPartitions partitions, by
     * the partition column when it is set and by a hash of the identifier otherwise. Without label columns, items get

@@ -67,10 +67,13 @@ class IndexClient[TId, TVector, TDistance](
   def search(
       vectorColumn: String,
       queryPartitionsColumn: Option[String],
+      queryIdentifierColumn: Option[String],
       batch: Seq[Row],
       k: Int,
       resultMapper: ResultMapper[TId, TDistance]
   ): Iterator[Row] = {
+
+    val requestedK = if (queryIdentifierColumn.isDefined) k + 1 else k
 
     val partitionsPerQuery = batch.map(row => queryPartitionsColumn.map(queryPartitions(_, row)))
 
@@ -98,7 +101,7 @@ class IndexClient[TId, TVector, TDistance](
           (observer, observerPartition) <- requestObservers.zipWithIndex
         } {
           if (queryPartitions.fold(true)(_.contains(observerPartition))) {
-            val request = SearchRequest(Some(vector), k, resultMapper.includeLabels)
+            val request = SearchRequest(Some(vector), requestedK, resultMapper.includeLabels)
             observer.onNext(request)
           }
           if (last) {
@@ -112,7 +115,13 @@ class IndexClient[TId, TVector, TDistance](
       }
     })
 
-    new ResultsIterator(partitionsPerQuery.iterator.zip(batch.iterator), responseIterators, k, resultMapper)
+    new ResultsIterator(
+      partitionsPerQuery.iterator.zip(batch.iterator),
+      responseIterators,
+      queryIdentifierColumn,
+      k,
+      resultMapper
+    )
   }
 
   private def queryPartitions(column: String, row: Row): Seq[Int] = {
@@ -208,6 +217,7 @@ class IndexClient[TId, TVector, TDistance](
   private class ResultsIterator(
       iterator: Iterator[(Option[Seq[Int]], Row)],
       partitionIterators: IndexedSeq[StreamObserverAdapter[SearchResponse]],
+      queryIdentifierColumn: Option[String],
       k: Int,
       resultMapper: ResultMapper[TId, TDistance]
   ) extends Iterator[Row] {
@@ -232,7 +242,11 @@ class IndexClient[TId, TVector, TDistance](
         result.weight.getOrElse(1.0)
       )
 
-      val appended = resultMapper.map(row, IndexClient.topK(allResults, k))
+      val queryId = queryIdentifierColumn.map(column => row.get(row.fieldIndex(column)))
+
+      val candidates = queryId.fold(allResults)(id => allResults.filterNot(_.id == id))
+
+      val appended = resultMapper.map(row, IndexClient.topK(candidates, k))
 
       val n      = row.length
       val values = Array.ofDim[Any](n + appended.length)
