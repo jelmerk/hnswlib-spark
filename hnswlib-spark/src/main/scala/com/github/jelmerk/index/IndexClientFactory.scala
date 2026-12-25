@@ -68,7 +68,8 @@ class IndexClient[TId, TVector, TDistance](
       vectorColumn: String,
       queryPartitionsColumn: Option[String],
       batch: Seq[Row],
-      k: Int
+      k: Int,
+      resultMapper: ResultMapper[TId, TDistance]
   ): Iterator[Row] = {
 
     val partitionsPerQuery = batch.map(row => queryPartitionsColumn.map(queryPartitions(_, row)))
@@ -97,7 +98,7 @@ class IndexClient[TId, TVector, TDistance](
           (observer, observerPartition) <- requestObservers.zipWithIndex
         } {
           if (queryPartitions.fold(true)(_.contains(observerPartition))) {
-            val request = SearchRequest(Some(vector), k)
+            val request = SearchRequest(Some(vector), k, resultMapper.includeLabels)
             observer.onNext(request)
           }
           if (last) {
@@ -111,7 +112,7 @@ class IndexClient[TId, TVector, TDistance](
       }
     })
 
-    new ResultsIterator(partitionsPerQuery.iterator.zip(batch.iterator), responseIterators, k)
+    new ResultsIterator(partitionsPerQuery.iterator.zip(batch.iterator), responseIterators, k, resultMapper)
   }
 
   private def queryPartitions(column: String, row: Row): Seq[Int] = {
@@ -131,11 +132,11 @@ class IndexClient[TId, TVector, TDistance](
     partitions
   }
 
-  def saveIndex(path: String): Unit = {
+  def saveIndex(path: String, labelsPath: Option[String] = None): Unit = {
     val futures = partitionClients.zipWithIndex.flatMap { case (clients, partition) =>
       // only the primary replica saves the index
       clients.headOption.map { client =>
-        val request = SaveIndexRequest(s"$path/$partition")
+        val request = SaveIndexRequest(s"$path/$partition", labelsPath.fold("")(labels => s"$labels/$partition"))
         client.saveIndex(request)
       }
     }
@@ -207,7 +208,8 @@ class IndexClient[TId, TVector, TDistance](
   private class ResultsIterator(
       iterator: Iterator[(Option[Seq[Int]], Row)],
       partitionIterators: IndexedSeq[StreamObserverAdapter[SearchResponse]],
-      k: Int
+      k: Int,
+      resultMapper: ResultMapper[TId, TDistance]
   ) extends Iterator[Row] {
 
     override def hasNext: Boolean = iterator.hasNext
@@ -223,18 +225,26 @@ class IndexClient[TId, TVector, TDistance](
       val allResults = for {
         response <- responses
         result   <- response.results
-      } yield idCodec.decode(result.getId) -> distanceCodec.decode(result.getDistance)
+      } yield Neighbor(
+        idCodec.decode(result.getId),
+        distanceCodec.decode(result.getDistance),
+        result.label.getOrElse(Double.NaN),
+        result.weight.getOrElse(1.0)
+      )
 
-      val results = IndexClient.topK(allResults, k).map { case (id, distance) => Row(id, distance) }
+      val appended = resultMapper.map(row, IndexClient.topK(allResults, k))
 
       val n      = row.length
-      val values = Array.ofDim[Any](n + 1)
+      val values = Array.ofDim[Any](n + appended.length)
       var i      = 0
       while (i < n) {
         values.update(i, row.get(i))
         i += 1
       }
-      values.update(i, results)
+      appended.foreach { value =>
+        values.update(i, value)
+        i += 1
+      }
 
       new GenericRow(values)
     }
@@ -243,23 +253,25 @@ class IndexClient[TId, TVector, TDistance](
 
 private[index] object IndexClient {
 
-  def topK[TId, TDistance](allResults: Seq[(TId, TDistance)], k: Int)(implicit
+  def topK[TId, TDistance](allResults: Seq[Neighbor[TId, TDistance]], k: Int)(implicit
       distanceOrdering: Ordering[TDistance]
-  ): Seq[(TId, TDistance)] = {
-    val closest = mutable.HashMap.empty[TId, TDistance]
-    allResults.foreach { case (id, distance) =>
-      if (closest.get(id).forall(distanceOrdering.lt(distance, _))) closest.update(id, distance)
+  ): Seq[Neighbor[TId, TDistance]] = {
+    val closest = mutable.HashMap.empty[TId, Neighbor[TId, TDistance]]
+    allResults.foreach { neighbor =>
+      if (closest.get(neighbor.id).forall(c => distanceOrdering.lt(neighbor.distance, c.distance))) {
+        closest.update(neighbor.id, neighbor)
+      }
     }
 
-    val byDistance = distanceOrdering.on[(TId, TDistance)](_._2)
-    val pq         = mutable.PriorityQueue[(TId, TDistance)]()(byDistance)
-    closest.foreach { case (id, distance) =>
-      if (pq.size < k) pq.enqueue((id, distance))
+    val byDistance = distanceOrdering.on[Neighbor[TId, TDistance]](_.distance)
+    val pq         = mutable.PriorityQueue[Neighbor[TId, TDistance]]()(byDistance)
+    closest.values.foreach { neighbor =>
+      if (pq.size < k) pq.enqueue(neighbor)
       else
-        pq.headOption.foreach { case (_, biggestDistance) =>
-          if (distanceOrdering.lt(distance, biggestDistance)) {
+        pq.headOption.foreach { farthest =>
+          if (distanceOrdering.lt(neighbor.distance, farthest.distance)) {
             pq.dequeue()
-            pq.enqueue((id, distance))
+            pq.enqueue(neighbor)
           }
         }
     }

@@ -122,15 +122,18 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
     new StructType().add("partitions", ArrayType(IntegerType))
   )
 
+  private def neighbors(results: (Int, Float)*): Seq[Neighbor[Int, Float]] =
+    results.map { case (id, distance) => Neighbor(id, distance, 0.0, 1.0) }
+
   "IndexClient.topK" should {
 
     "return the k closest results ordered by distance" in {
-      IndexClient.topK(Seq(1 -> 0.3f, 2 -> 0.1f, 3 -> 0.2f), 2) should be(Seq(2 -> 0.1f, 3 -> 0.2f))
+      IndexClient.topK(neighbors(1 -> 0.3f, 2 -> 0.1f, 3 -> 0.2f), 2) should be(neighbors(2 -> 0.1f, 3 -> 0.2f))
     }
 
     "return an identifier found in multiple partitions once with its smallest distance" in {
-      IndexClient.topK(Seq(1 -> 0.3f, 2 -> 0.2f, 1 -> 0.1f, 2 -> 0.4f, 3 -> 0.5f), 2) should be(
-        Seq(1 -> 0.1f, 2 -> 0.2f)
+      IndexClient.topK(neighbors(1 -> 0.3f, 2 -> 0.2f, 1 -> 0.1f, 2 -> 0.4f, 3 -> 0.5f), 2) should be(
+        neighbors(1 -> 0.1f, 2 -> 0.2f)
       )
     }
   }
@@ -162,7 +165,7 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
           client.partitionSummaries()
           proxy.blackholed = true
 
-          val results = client.search("vector", None, Seq(Row(1)), 1)
+          val results = client.search("vector", None, Seq(Row(1)), 1, new SimilarityResultMapper[Int, Float])
 
           failAfter(Span(30, Seconds)) {
             an[Exception] should be thrownBy results.next()
@@ -181,7 +184,7 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
 
       try {
         val exception = intercept[IllegalArgumentException] {
-          client.search("vector", Some("partitions"), Seq(queryRow(null)), 1)
+          client.search("vector", Some("partitions"), Seq(queryRow(null)), 1, new SimilarityResultMapper[Int, Float])
         }
         exception.getMessage should be("Query partitions column partitions is null.")
       } finally {
@@ -194,7 +197,13 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
 
       try {
         val exception = intercept[IllegalArgumentException] {
-          client.search("vector", Some("partitions"), Seq(queryRow(Seq(0, 2))), 1)
+          client.search(
+            "vector",
+            Some("partitions"),
+            Seq(queryRow(Seq(0, 2))),
+            1,
+            new SimilarityResultMapper[Int, Float]
+          )
         }
         exception.getMessage should be(
           "Query partition 2 in column partitions is out of range, it must be between 0 and 1."
@@ -223,7 +232,7 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
         )
 
         try {
-          val results = client.search("vector", None, Seq(Row(1)), 1)
+          val results = client.search("vector", None, Seq(Row(1)), 1, new SimilarityResultMapper[Int, Float])
 
           failAfter(Span(30, Seconds)) {
             an[IllegalStateException] should be thrownBy results.next()

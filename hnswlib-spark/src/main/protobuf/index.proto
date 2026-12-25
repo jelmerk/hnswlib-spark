@@ -13,6 +13,7 @@ service IndexService {
 message SearchRequest {
   Vector vector = 1;
   int32 k = 2;
+  bool include_labels = 3;
 }
 
 message SearchResponse {
@@ -22,6 +23,8 @@ message SearchResponse {
 message Result {
   Id id = 1;
   Distance distance = 2;
+  optional double label = 3;
+  optional double weight = 4;
 }
 
 message Id {
@@ -74,6 +77,7 @@ message QuantizedVector {
 
 message SaveIndexRequest {
   string path = 1;
+  string labels_path = 2;
 }
 
 message SaveIndexResponse {
