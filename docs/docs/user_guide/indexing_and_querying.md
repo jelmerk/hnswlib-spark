@@ -145,6 +145,10 @@ Each task keeps its `numThreads` cores and the memory of its index until the mod
 on it. Models are `AutoCloseable`, so in Python you can use them in a `with` block and in Scala 2.13 with
 `scala.util.Using`.
 
+A model that is garbage collected without being closed stops its tasks and logs a warning. A DataFrame returned by
+`transform` keeps the tasks of its model running for as long as the DataFrame itself is in use. Do not rely on garbage
+collection to release the cores: it can take a long time before the model is collected, if ever.
+
 `partitionSummaries()` on the model shows how many items, how much memory and how much query load each partition has,
 see
 [Measuring recall and speed]({{ site.baseurl }}{% link docs/user_guide/evaluating_accuracy.md %}#measuring-memory-and-load).
