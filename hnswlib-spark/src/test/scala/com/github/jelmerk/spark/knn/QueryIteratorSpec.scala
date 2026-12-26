@@ -5,7 +5,7 @@ import java.net.InetSocketAddress
 import scala.collection.Seq
 
 import com.github.jelmerk.auth.{BearerToken, TransportSecurity}
-import com.github.jelmerk.index.{IndexClient, IndexClientFactory}
+import com.github.jelmerk.index.{IndexClient, IndexClientFactory, ResultMapper, SimilarityResultMapper}
 import com.github.jelmerk.registration.PartitionAndReplica
 import org.apache.spark.sql.Row
 import org.scalatest.matchers.should.Matchers._
@@ -27,8 +27,10 @@ class QueryIteratorSpec extends AnyWordSpec {
     override def search(
         vectorColumn: String,
         queryPartitionsColumn: Option[String],
+        queryIdentifierColumn: Option[String],
         batch: Seq[Row],
-        k: Int
+        k: Int,
+        resultMapper: ResultMapper[Int, Float]
     ): Iterator[Row] = {
       searches += 1
       batch.iterator
@@ -65,7 +67,9 @@ class QueryIteratorSpec extends AnyWordSpec {
           1000,
           5,
           "vector",
-          None
+          None,
+          None,
+          new SimilarityResultMapper[Int, Float]
         )
 
       iterator.next()
@@ -87,7 +91,9 @@ class QueryIteratorSpec extends AnyWordSpec {
           1000,
           5,
           "vector",
-          None
+          None,
+          None,
+          new SimilarityResultMapper[Int, Float]
         )
 
       iterator.hasNext should be(false)
@@ -107,7 +113,9 @@ class QueryIteratorSpec extends AnyWordSpec {
           1000,
           5,
           "vector",
-          None
+          None,
+          None,
+          new SimilarityResultMapper[Int, Float]
         )
 
       iterator.next()
@@ -130,7 +138,9 @@ class QueryIteratorSpec extends AnyWordSpec {
           1000,
           5,
           "vector",
-          None
+          None,
+          None,
+          new SimilarityResultMapper[Int, Float]
         )
 
       iterator.next()
@@ -146,8 +156,10 @@ class QueryIteratorSpec extends AnyWordSpec {
         override def search(
             vectorColumn: String,
             queryPartitionsColumn: Option[String],
+            queryIdentifierColumn: Option[String],
             batch: Seq[Row],
-            k: Int
+            k: Int,
+            resultMapper: ResultMapper[Int, Float]
         ): Iterator[Row] = {
           searches += 1
           throw new IllegalArgumentException("search failed")
@@ -164,7 +176,9 @@ class QueryIteratorSpec extends AnyWordSpec {
           1000,
           5,
           "vector",
-          None
+          None,
+          None,
+          new SimilarityResultMapper[Int, Float]
         )
 
       an[IllegalArgumentException] should be thrownBy iterator.next()
