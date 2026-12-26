@@ -273,6 +273,81 @@ Set `neighborsCol` to also output the neighbors the prediction is based on, in t
 column of `HnswSimilarity`. To evaluate a model on the items it was fitted on, set `queryIdentifierCol` so that items do
 not vote for themselves.
 
+### Tuning
+
+The index servers of a model hold executor cores until the model is closed. Spark's `CrossValidator` and
+`TrainValidationSplit` fit a model for every param map, but never close them, so they keep piling up cores, and once a
+fit cannot get cores for its index servers it waits forever. Use `ClosingCrossValidator` and
+`ClosingTrainValidationSplit` instead. They close every model as soon as the next one is fitted, so only the best model
+is left open. They fit one model at a time, so `parallelism` must be 1, and they cannot collect sub models.
+
+{% tabs example_tuning %}
+
+{% tab example_tuning python %}
+```python
+from pyspark.ml.evaluation import MulticlassClassificationEvaluator
+from pyspark.ml.tuning import ParamGridBuilder
+from pyspark_hnsw.knn import HnswClassifier
+from pyspark_hnsw.tuning import ClosingCrossValidator
+
+classifier = HnswClassifier(identifierCol="id", featuresCol="features", numPartitions=8)
+
+grid = ParamGridBuilder() \
+    .addGrid(classifier.k, [5, 10, 20]) \
+    .addGrid(classifier.weighting, ["uniform", "distance"]) \
+    .build()
+
+validator = ClosingCrossValidator(
+    estimator=classifier,
+    estimatorParamMaps=grid,
+    evaluator=MulticlassClassificationEvaluator(metricName="accuracy"),
+    numFolds=3,
+)
+
+with validator.fit(items).bestModel as model:
+    predictions = model.transform(queries)
+```
+{% endtab %}
+
+{% tab example_tuning scala %}
+```scala
+import com.github.jelmerk.spark.knn.hnsw.{HnswClassificationModel, HnswClassifier}
+import com.github.jelmerk.spark.tuning.ClosingCrossValidator
+import org.apache.spark.ml.evaluation.MulticlassClassificationEvaluator
+import org.apache.spark.ml.tuning.ParamGridBuilder
+
+val classifier = new HnswClassifier()
+  .setIdentifierCol("id")
+  .setFeaturesCol("features")
+  .setNumPartitions(8)
+
+val grid = new ParamGridBuilder()
+  .addGrid(classifier.k, Array(5, 10, 20))
+  .addGrid(classifier.weighting, Array("uniform", "distance"))
+  .build()
+
+val validator = new ClosingCrossValidator()
+  .setEstimator(classifier)
+  .setEstimatorParamMaps(grid)
+  .setEvaluator(new MulticlassClassificationEvaluator().setMetricName("accuracy"))
+  .setNumFolds(3)
+
+val model = validator.fit(items).bestModel.asInstanceOf[HnswClassificationModel]
+
+try {
+  val predictions = model.transform(queries)
+} finally {
+  model.close()
+}
+```
+{% endtab %}
+
+{% endtabs %}
+
+The best model of a pipeline is a pipeline model, close it with `closing_stages` in Python and
+`PipelineModels.closeable` in Scala. The validators are saved as a `CrossValidator` or `TrainValidationSplit`, and the
+closing validators load those too.
+
 ## Partitioning by similarity
 
 By default items are spread over the index partitions by their identifier, so the neighbors of a query can be in any
