@@ -1,6 +1,7 @@
 package com.github.jelmerk.spark.knn
 
 import java.io.InputStream
+import java.lang.ref.{PhantomReference, ReferenceQueue}
 import java.net.{InetAddress, InetSocketAddress}
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.{ConcurrentHashMap, TimeUnit}
@@ -12,6 +13,7 @@ import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
 import scala.util.{Failure, Success}
+import scala.util.control.NonFatal
 
 import com.github.jelmerk.auth.{BearerToken, TlsCertificate, TransportSecurity}
 import com.github.jelmerk.hnswlib.scala._
@@ -790,34 +792,97 @@ private[knn] final class ServingJob(
     val job: Future[_],
     val security: TransportSecurity,
     tasks: ServingTasks
-) extends Logging {
+) {
 
-  @volatile private var closed = false
+  private val stopper = new ServingJob.Stopper(sparkContext, jobGroup, tasks)
 
-  def isClosed: Boolean = closed
+  ServingJob.Cleaner.register(this, stopper)
+
+  def isClosed: Boolean = stopper.isStopped
 
   /** Cancels the job and waits until its tasks have ended, or until [[ServingJob.StopTimeout]] has passed. */
-  def close(): Unit = {
-    sparkContext.cancelJobGroup(jobGroup)
-    closed = true
-
-    val deadline = System.nanoTime() + ServingJob.StopTimeout.toNanos
-    while (!sparkContext.isStopped && tasks.running > 0 && System.nanoTime() < deadline) {
-      Thread.sleep(50)
-    }
-
-    if (!sparkContext.isStopped && tasks.running > 0) {
-      logWarning(s"Index servers of job group $jobGroup did not stop within ${ServingJob.StopTimeout}.")
-    }
-
-    sparkContext.removeSparkListener(tasks)
-  }
+  def close(): Unit = stopper.stop()
 }
 
-private[knn] object ServingJob {
+private[knn] object ServingJob extends Logging {
 
   /** How long closing a model waits for its index servers to stop. */
   val StopTimeout: FiniteDuration = 30.seconds
+
+  /** Stops the Spark job of a [[ServingJob]]. */
+  private final class Stopper(sparkContext: SparkContext, jobGroup: String, tasks: ServingTasks) {
+
+    @volatile private var stopped = false
+
+    def isStopped: Boolean = stopped
+
+    def stop(): Unit = {
+      sparkContext.cancelJobGroup(jobGroup)
+      stopped = true
+
+      val deadline = System.nanoTime() + StopTimeout.toNanos
+      while (!sparkContext.isStopped && tasks.running > 0 && System.nanoTime() < deadline) {
+        Thread.sleep(50)
+      }
+
+      if (!sparkContext.isStopped && tasks.running > 0) {
+        logWarning(s"Index servers of job group $jobGroup did not stop within $StopTimeout.")
+      }
+
+      sparkContext.removeSparkListener(tasks)
+    }
+
+    def stopIfOpen(): Unit =
+      if (!stopped && !sparkContext.isStopped) {
+        logWarning(
+          s"A model was garbage collected without being closed, stopping the index servers of job group $jobGroup. " +
+            "Close models when you no longer need them."
+        )
+        stop()
+      }
+  }
+
+  /** Stops the job of every [[ServingJob]] that is garbage collected while it is open. */
+  private object Cleaner {
+
+    private val queue = new ReferenceQueue[ServingJob]()
+
+    private val references = ConcurrentHashMap.newKeySet[StopperReference]()
+
+    private final class StopperReference(job: ServingJob, val stopper: Stopper)
+        extends PhantomReference[ServingJob](job, queue)
+
+    private lazy val thread: Thread = {
+      val cleanerThread = new Thread(() => run(), "hnswlib-serving-job-cleaner")
+      cleanerThread.setDaemon(true)
+      cleanerThread.start()
+      cleanerThread
+    }
+
+    def register(job: ServingJob, stopper: Stopper): Unit = {
+      thread
+      references.add(new StopperReference(job, stopper))
+    }
+
+    private def run(): Unit =
+      while (true) {
+        queue.remove() match {
+          case reference: StopperReference =>
+            references.remove(reference)
+            try {
+              reference.stopper.stopIfOpen()
+            } catch {
+              case NonFatal(e) => logWarning("Failed to stop the index servers of a garbage collected model.", e)
+            }
+          case _ =>
+        }
+      }
+  }
+}
+
+/** Holds the security of a [[ServingJob]] for the tasks of a transform, and on the driver the job itself. */
+private[knn] final class TransformServingJob(@transient val job: ServingJob) extends Serializable {
+  val security: TransportSecurity = job.security
 }
 
 /** Counts the tasks of the jobs in a job group that have started and not yet ended. A task ends after its thread has
@@ -897,7 +962,7 @@ private[knn] trait KnnModelOps[
     val spark              = dataset.sparkSession
     val localIndexAddr     = indexAddresses
     val localClientFactory = clientFactory
-    val security           = servingJob.security
+    val transformJob       = new TransformServingJob(servingJob)
     val k                  = getK
     val featuresCol        = getFeaturesCol
     val partitionsColOpt   = if (isDefined(queryPartitionsCol)) Some(getQueryPartitionsCol) else None
@@ -913,7 +978,7 @@ private[knn] trait KnnModelOps[
         val queryIterator = new QueryIterator(
           localIndexAddr,
           localClientFactory,
-          security,
+          transformJob.security,
           it,
           batchSize = 1000,
           k,
