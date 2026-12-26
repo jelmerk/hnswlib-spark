@@ -1,0 +1,15 @@
+[project]
+name = "hnswlib-examples-pyspark-classification-regression"
+version = "0.1.0"
+description = "Classifies images and predicts house prices with the nearest neighbor estimators of hnswlib-spark on a laptop"
+requires-python = "==3.11.*"
+dependencies = [
+    "pyspark[ml]==3.5.4",
+    "hnswlib-spark",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+hnswlib-spark = { path = "../../hnswlib-spark", editable = true }

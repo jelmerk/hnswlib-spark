@@ -1,0 +1,14 @@
+# Virtual env
+.venv
+
+# Downloaded datasets
+data/
+
+# Spark
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
