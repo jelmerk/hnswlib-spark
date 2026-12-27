@@ -1,6 +1,5 @@
 package com.github.jelmerk.index
 
-import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.util.concurrent.{Executor, LinkedBlockingQueue, ThreadPoolExecutor, TimeUnit}
 import java.util.concurrent.atomic.LongAdder
@@ -19,7 +18,6 @@ import com.github.jelmerk.spark.util.IndexFiles
 import io.grpc.{ServerInterceptors, Status}
 import io.grpc.netty.NettyServerBuilder
 import io.grpc.stub.StreamObserver
-import org.apache.commons.io.output.CountingOutputStream
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 
@@ -104,36 +102,22 @@ class DefaultIndexService[TId, TVector, TItem <: Item[TId, TVector], TDistance](
     case Vector.Value.Empty                => 0
   }
 
-  override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future {
+  override def save(request: SaveRequest): Future[SaveResponse] = Future {
     try {
-      val indexBytes = write(request.path)(index.save)
-
-      val labelBytes = Option(request.labelsPath).filter(_.nonEmpty).fold(0L) { labelsPath =>
-        val store = labels.getOrElse(throw new IllegalStateException("The index holds no labels."))
-        write(labelsPath)(store.save)
-      }
-
-      SaveIndexResponse(bytesWritten = indexBytes + labelBytes)
+      val bytesWritten = IndexFiles.savePartition(new Path(request.path), hadoopConfiguration)(
+        index.save,
+        labels.map(store => store.save _)
+      )
+      SaveResponse(bytesWritten)
     } catch {
       case NonFatal(e) =>
         val causes =
           Iterator.iterate(e)(_.getCause).takeWhile(_ != null).map(t => s"${t.getClass.getName}: ${t.getMessage}")
         throw Status.INTERNAL
-          .withDescription(s"Failed to save index to ${request.path}\n${causes.mkString("\ncaused by ")}")
+          .withDescription(s"Failed to save partition to ${request.path}\n${causes.mkString("\ncaused by ")}")
           .withCause(e)
           .asRuntimeException()
     }
-  }
-
-  private def write(file: String)(save: OutputStream => Unit): Long = {
-    val path = new Path(file)
-    val out  = new CountingOutputStream(IndexFiles.fileSystem(path, hadoopConfiguration).create(path))
-    try {
-      save(out)
-    } finally {
-      out.close()
-    }
-    out.getByteCount
   }
 
   override def summary(request: SummaryRequest): Future[SummaryResponse] = {

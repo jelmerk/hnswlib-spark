@@ -1,5 +1,8 @@
 package com.github.jelmerk.spark.util
 
+import java.io.{InputStream, OutputStream}
+
+import org.apache.commons.io.output.CountingOutputStream
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.{FileSystem, LocalFileSystem, Path}
 
@@ -27,6 +30,45 @@ private[jelmerk] object IndexFiles {
       new Path("file", null, uri.getPath)
     } else {
       path
+    }
+  }
+
+  /** Saves a partition as its index at `path` and, if there are labels, its labels next to it.
+    *
+    * @return
+    *   the number of bytes written
+    */
+  def savePartition(path: Path, hadoopConfiguration: Configuration)(
+      saveIndex: OutputStream => Unit,
+      saveLabels: Option[OutputStream => Unit]
+  ): Long =
+    write(path, hadoopConfiguration)(saveIndex) + saveLabels.fold(0L)(write(labelsPath(path), hadoopConfiguration))
+
+  /** Loads the index of the partition saved at `path` and, if `loadLabels` is given, its labels. */
+  def loadPartition[TIndex, TLabels](path: Path, hadoopConfiguration: Configuration)(
+      loadIndex: InputStream => TIndex,
+      loadLabels: Option[InputStream => TLabels]
+  ): (TIndex, Option[TLabels]) =
+    (read(path, hadoopConfiguration)(loadIndex), loadLabels.map(read(labelsPath(path), hadoopConfiguration)))
+
+  private def labelsPath(indexPath: Path): Path = new Path(indexPath.getParent, s"${indexPath.getName}.labels")
+
+  private def write(path: Path, hadoopConfiguration: Configuration)(save: OutputStream => Unit): Long = {
+    val out = new CountingOutputStream(fileSystem(path, hadoopConfiguration).create(path))
+    try {
+      save(out)
+    } finally {
+      out.close()
+    }
+    out.getByteCount
+  }
+
+  private def read[T](path: Path, hadoopConfiguration: Configuration)(load: InputStream => T): T = {
+    val in = fileSystem(path, hadoopConfiguration).open(path)
+    try {
+      load(in)
+    } finally {
+      in.close()
     }
   }
 

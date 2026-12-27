@@ -141,12 +141,12 @@ class IndexClient[TId, TVector, TDistance](
     partitions
   }
 
-  def saveIndex(path: String, labelsPath: Option[String] = None): Unit = {
+  def save(path: String): Unit = {
     val futures = partitionClients.zipWithIndex.flatMap { case (clients, partition) =>
-      // only the primary replica saves the index
+      // only the primary replica saves the partition
       clients.headOption.map { client =>
-        val request = SaveIndexRequest(s"$path/$partition", labelsPath.fold("")(labels => s"$labels/$partition"))
-        client.saveIndex(request)
+        val request = SaveRequest(s"$path/$partition")
+        client.save(request)
       }
     }
 

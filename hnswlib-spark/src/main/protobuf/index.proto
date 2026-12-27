@@ -6,7 +6,7 @@ package com.github.jelmerk;
 
 service IndexService {
   rpc Search (stream SearchRequest) returns (stream SearchResponse) {}
-  rpc SaveIndex (SaveIndexRequest) returns (SaveIndexResponse) {}
+  rpc Save (SaveRequest) returns (SaveResponse) {}
   rpc Summary (SummaryRequest) returns (SummaryResponse) {}
 }
 
@@ -75,12 +75,11 @@ message QuantizedVector {
   repeated float factors = 2 [(scalapb.field).collection_type="Array"];
 }
 
-message SaveIndexRequest {
+message SaveRequest {
   string path = 1;
-  string labels_path = 2;
 }
 
-message SaveIndexResponse {
+message SaveResponse {
   int64 bytes_written = 1;
 }
 

@@ -45,8 +45,8 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
         override def onCompleted(): Unit                = ()
       }
 
-    override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future.never
-    override def summary(request: SummaryRequest): Future[SummaryResponse]       = Future.never
+    override def save(request: SaveRequest): Future[SaveResponse]          = Future.never
+    override def summary(request: SummaryRequest): Future[SummaryResponse] = Future.never
   }
 
   private object SilentIndexService extends IndexService {
@@ -57,8 +57,8 @@ class IndexClientSpec extends AnyWordSpec with TimeLimits {
         override def onCompleted(): Unit                = ()
       }
 
-    override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future.never
-    override def summary(request: SummaryRequest): Future[SummaryResponse]       = Future.successful(SummaryResponse(0))
+    override def save(request: SaveRequest): Future[SaveResponse]          = Future.never
+    override def summary(request: SummaryRequest): Future[SummaryResponse] = Future.successful(SummaryResponse(0))
   }
 
   private class BlackholeProxy(target: InetSocketAddress) {

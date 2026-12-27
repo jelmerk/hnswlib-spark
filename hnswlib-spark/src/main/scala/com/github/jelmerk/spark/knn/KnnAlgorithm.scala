@@ -199,19 +199,24 @@ private[knn] trait IndexLoader extends IndexType {
       minCapacity: Int
   ): TIndex[TId, TVector, TItem, TDistance]
 
-  /** Load the labels of an index, with room for at least `minCapacity` more items. */
-  protected def loadLabels[TId: ClassTag: ObjectSerializer](
+  /** Load the partition saved at `path`, with its labels if `withLabels`, with room for at least `minCapacity` more
+    * items.
+    */
+  protected def loadPartition[
+      TId: ClassTag: ObjectSerializer,
+      TVector,
+      TItem <: Item[TId, TVector] with Product,
+      TDistance
+  ](
       path: Path,
       minCapacity: Int,
+      withLabels: Boolean,
       hadoopConfiguration: Configuration
-  ): LabelStore[TId] = {
-    val inputStream = IndexFiles.fileSystem(path, hadoopConfiguration).open(path)
-    try {
-      LabelStore.load[TId](inputStream, minCapacity)
-    } finally {
-      inputStream.close()
-    }
-  }
+  ): (TIndex[TId, TVector, TItem, TDistance], Option[LabelStore[TId]]) =
+    IndexFiles.loadPartition(path, hadoopConfiguration)(
+      (in: InputStream) => loadIndex[TId, TVector, TItem, TDistance](in, minCapacity),
+      if (withLabels) Some((in: InputStream) => LabelStore.load[TId](in, minCapacity)) else None
+    )
 }
 
 private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
@@ -483,12 +488,9 @@ private[knn] class KnnModelWriter[
 
     val indicesPath = IndexFiles.executorPath(new Path(path, "indices")).toString
 
-    val labelsPathOption =
-      if (instance.getHasLabels) Some(IndexFiles.executorPath(new Path(path, "labels")).toString) else None
-
     val client = instance.clientFactory.create(instance.indexAddresses, instance.servingJob.security)
     try {
-      client.saveIndex(indicesPath, labelsPathOption)
+      client.save(indicesPath)
     } finally {
       client.shutdown()
     }
@@ -599,8 +601,7 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
 
     val indicesPath = IndexFiles.executorPath(new Path(path, "indices"))
 
-    val hasLabels  = metadata.paramMap.hasLabels.getOrElse(false)
-    val labelsPath = IndexFiles.executorPath(new Path(path, "labels"))
+    val hasLabels = metadata.paramMap.hasLabels.getOrElse(false)
 
     val serializableConfiguration = new SerializableConfiguration(sc.hadoopConfiguration)
 
@@ -613,19 +614,13 @@ private[knn] abstract class KnnModelReader[TModel <: KnnModelBase[TModel]]
       .partitionBy(new PartitionIdPartitioner(metadata.numPartitions))
       .mapPartitions { it =>
         val (partitionId, indexPath) = it.next()
-        val fs                       = IndexFiles.fileSystem(indexPath, serializableConfiguration.value)
 
         logInfo(partitionId, s"Loading index from $indexPath")
-        val inputStream = fs.open(indexPath)
-        val index       = loadIndex[TId, TVector, TItem, TDistance](inputStream, 0)
+        val partition =
+          loadPartition[TId, TVector, TItem, TDistance](indexPath, 0, hasLabels, serializableConfiguration.value)
         logInfo(partitionId, s"Finished loading index from $indexPath")
 
-        val labels =
-          if (hasLabels)
-            Some(loadLabels[TId](new Path(labelsPath, partitionId.toString), 0, serializableConfiguration.value))
-          else None
-
-        Iterator(index -> labels)
+        Iterator(partition)
       }
 
     val indexRdd = withThreads(loadedIndexRdd, metadata.numThreads)
@@ -1247,9 +1242,6 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
     val initialIndicesPathOption =
       initialModelPathOption.map(path => IndexFiles.executorPath(new Path(path, "indices")))
 
-    val initialLabelsPathOption =
-      initialModelPathOption.map(path => IndexFiles.executorPath(new Path(path, "labels")))
-
     val numThreads = getNumThreads
 
     val builtIndexRdd = partitionedIndexItems
@@ -1261,20 +1253,24 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
 
           val partitionId = TaskContext.getPartitionId()
 
-          val existingIndexOption = initialIndicesPathOption
+          val existingPartitionOption = initialIndicesPathOption
             .map { indicesDir =>
               val indexPath = new Path(indicesDir, partitionId.toString)
-              val fs        = IndexFiles.fileSystem(indexPath, serializableConfiguration.value)
 
               logInfo(partitionId, s"Loading existing index from $indexPath")
-              val inputStream = fs.open(indexPath)
-              loadIndex[TId, TVector, TItem, TDistance](inputStream, items.size)
+              loadPartition[TId, TVector, TItem, TDistance](
+                indexPath,
+                items.size,
+                labelColumnsOption.isDefined,
+                serializableConfiguration.value
+              )
             }
 
+          val existingIndexOption = existingPartitionOption.map { case (index, _) => index }
+
           val labelsOption = labelColumnsOption.map { _ =>
-            val store = initialLabelsPathOption.fold(LabelStore[TId](items.size)) { labelsDir =>
-              loadLabels[TId](new Path(labelsDir, partitionId.toString), items.size, serializableConfiguration.value)
-            }
+            val store =
+              existingPartitionOption.flatMap { case (_, labels) => labels }.getOrElse(LabelStore[TId](items.size))
             labeledItems.foreach { case (item, label, weight) => store.put(item.id, label, weight) }
             store
           }
