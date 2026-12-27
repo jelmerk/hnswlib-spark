@@ -1,0 +1,229 @@
+resources:
+  jobs:
+    hnswlib_partitioning_example:
+      name: hnswlib_partitioning_example
+
+      parameters:
+        - name: models_path
+          default: /Volumes/${var.catalog}/${resources.schemas.hnswlib_partitioning.name}/${resources.volumes.models.name}
+        - name: output_schema
+          default: ${var.catalog}.${resources.schemas.hnswlib_partitioning.name}
+
+      job_clusters:
+        - job_cluster_key: hnswlib
+          new_cluster:
+            spark_version: 18.x-scala2.13
+            node_type_id: ${var.node_type_id}
+            num_workers: ${var.num_workers}
+            data_security_mode: SINGLE_USER
+            aws_attributes:
+              availability: ON_DEMAND
+            spark_conf:
+              spark.executor.extraJavaOptions: --add-modules jdk.incubator.vector
+
+      tasks:
+        - task_key: download
+          job_cluster_key: hnswlib
+          spark_python_task:
+            python_file: ../src/download.py
+            parameters:
+              - --url
+              - ${var.dataset_url}/base.1B.fbin
+              - --num_vectors
+              - ${var.num_vectors}
+              - --output
+              - "{{job.parameters.output_schema}}.vectors"
+              - --queries_url
+              - ${var.dataset_url}/query.public.10K.fbin
+              - --queries_output
+              - "{{job.parameters.output_schema}}.queries"
+
+        - task_key: partition
+          depends_on:
+            - task_key: download
+          job_cluster_key: hnswlib
+          libraries: &hnswlib_libraries
+            - maven:
+                coordinates: com.github.jelmerk:hnswlib-spark_4_1_2.13:${var.hnswlib_version}
+                repo: https://central.sonatype.com/repository/maven-snapshots/
+          spark_python_task:
+            python_file: ../src/partition.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --output
+              - "{{job.parameters.models_path}}/partitioner"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --sizes_output
+              - "{{job.parameters.output_schema}}.partition_sizes"
+              - --build_times_output
+              - "{{job.parameters.output_schema}}.build_times"
+
+        - task_key: bruteforce_index
+          depends_on:
+            - task_key: partition
+          job_cluster_key: hnswlib
+          libraries: *hnswlib_libraries
+          spark_python_task:
+            python_file: ../src/bruteforce_index.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --partitioner
+              - "{{job.parameters.models_path}}/partitioner"
+              - --output
+              - "{{job.parameters.models_path}}/bruteforce_index"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --num_threads
+              - ${var.num_threads}
+              - --build_times_output
+              - "{{job.parameters.output_schema}}.build_times"
+
+        - task_key: ground_truth
+          depends_on:
+            - task_key: bruteforce_index
+          job_cluster_key: hnswlib
+          libraries: *hnswlib_libraries
+          spark_python_task:
+            python_file: ../src/ground_truth.py
+            parameters:
+              - --queries
+              - "{{job.parameters.output_schema}}.queries"
+              - --num_queries
+              - ${var.num_queries}
+              - --partitioner
+              - "{{job.parameters.models_path}}/partitioner"
+              - --bruteforce_model
+              - "{{job.parameters.models_path}}/bruteforce_index"
+              - --probe_settings
+              - ${var.probe_settings}
+              - --k
+              - "10"
+              - --ground_truth_output
+              - "{{job.parameters.output_schema}}.ground_truth"
+              - --metrics_output
+              - "{{job.parameters.output_schema}}.metrics"
+
+        - task_key: hnsw_index_partitioned
+          depends_on:
+            - task_key: ground_truth
+          job_cluster_key: hnswlib
+          libraries: *hnswlib_libraries
+          spark_python_task:
+            python_file: ../src/hnsw_index.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --partitioner
+              - "{{job.parameters.models_path}}/partitioner"
+              - --output
+              - "{{job.parameters.models_path}}/hnsw_index_partitioned"
+              - --name
+              - hnsw_partitioned
+              - --m
+              - "16"
+              - --ef
+              - "200"
+              - --ef_construction
+              - "200"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --num_threads
+              - ${var.num_threads}
+              - --build_times_output
+              - "{{job.parameters.output_schema}}.build_times"
+
+        - task_key: evaluate_partitioned
+          depends_on:
+            - task_key: hnsw_index_partitioned
+          job_cluster_key: hnswlib
+          libraries: *hnswlib_libraries
+          spark_python_task:
+            python_file: ../src/evaluate.py
+            parameters:
+              - --model
+              - "{{job.parameters.models_path}}/hnsw_index_partitioned"
+              - --vectors
+              - "{{job.parameters.output_schema}}.vectors"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --num_threads
+              - ${var.num_threads}
+              - --ef_values
+              - ${var.ef_values}
+              - --name
+              - hnsw_partitioned
+              - --partitioner
+              - "{{job.parameters.models_path}}/partitioner"
+              - --probe_settings
+              - ${var.probe_settings}
+              - --queries
+              - "{{job.parameters.output_schema}}.queries"
+              - --num_queries
+              - ${var.num_queries}
+              - --ground_truth
+              - "{{job.parameters.output_schema}}.ground_truth"
+              - --k
+              - "10"
+              - --metrics_output
+              - "{{job.parameters.output_schema}}.metrics"
+
+        - task_key: hnsw_index_baseline
+          depends_on:
+            - task_key: evaluate_partitioned
+          job_cluster_key: hnswlib
+          libraries: *hnswlib_libraries
+          spark_python_task:
+            python_file: ../src/hnsw_index.py
+            parameters:
+              - --input
+              - "{{job.parameters.output_schema}}.vectors"
+              - --output
+              - "{{job.parameters.models_path}}/hnsw_index_baseline"
+              - --name
+              - hnsw_baseline
+              - --m
+              - "16"
+              - --ef
+              - "200"
+              - --ef_construction
+              - "200"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --num_threads
+              - ${var.num_threads}
+              - --build_times_output
+              - "{{job.parameters.output_schema}}.build_times"
+
+        - task_key: evaluate_baseline
+          depends_on:
+            - task_key: hnsw_index_baseline
+          job_cluster_key: hnswlib
+          libraries: *hnswlib_libraries
+          spark_python_task:
+            python_file: ../src/evaluate.py
+            parameters:
+              - --model
+              - "{{job.parameters.models_path}}/hnsw_index_baseline"
+              - --vectors
+              - "{{job.parameters.output_schema}}.vectors"
+              - --num_partitions
+              - ${var.num_partitions}
+              - --num_threads
+              - ${var.num_threads}
+              - --ef_values
+              - ${var.ef_values}
+              - --name
+              - hnsw_baseline
+              - --queries
+              - "{{job.parameters.output_schema}}.queries"
+              - --num_queries
+              - ${var.num_queries}
+              - --ground_truth
+              - "{{job.parameters.output_schema}}.ground_truth"
+              - --k
+              - "10"
+              - --metrics_output
+              - "{{job.parameters.output_schema}}.metrics"
