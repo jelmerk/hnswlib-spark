@@ -1,12 +1,15 @@
 ---
-title: Evaluating index accuracy
-parent: User guide
-nav_order: 3
+title: Measuring recall and speed
+parent: Tuning
+grand_parent: User guide
+nav_order: 1
 ---
 
-# Evaluating index accuracy
+# Measuring recall and speed
 
-Approximate nearest neighbor (ANN) search sacrifices some accuracy for much faster queries.
+Measure recall, memory and query load before you tune an index, and again after every change.
+
+## Measuring recall
 
 Hnswlib Spark includes a brute-force nearest neighbor search implementation, which is slow but always accurate. 
 You can use it in conjunction with KnnSimilarityEvaluator to evaluate the quality of the results from the HNSW index.
@@ -100,3 +103,15 @@ println(s"Accuracy: $accuracy")
 {% endtab %}
 
 {% endtabs %}
+
+## Measuring memory and load
+
+`partitionSummaries()` on the model returns a DataFrame with a row for each partition: the number of items in it
+(`size`), the approximate heap memory its index uses in bytes (`ramBytesUsed`), the number of searches its replicas
+answered since the model was created (`numSearches`), the time they spent on them in milliseconds (`searchMillis`),
+and the hosts serving its replicas. `numSearches` and `searchMillis` add up all replicas of the partition.
+
+Queries finish when the busiest replica has answered its searches. Each batch of queries goes to a random replica of
+every partition, so `searchMillis` divided by the number of hosts is the load on each replica of a partition. The
+partition with the highest load per replica compared to the average shows how much query throughput uneven load costs,
+and which partitions are hot.

@@ -164,7 +164,7 @@ dependencies {
 
    Advanced Options -> Spark -> Spark config
    ```
-   spark.executor.extraJavaOptions --enable-preview --add-modules jdk.incubator.vector
+   spark.executor.extraJavaOptions --add-modules jdk.incubator.vector
    ```
    
 Now you can attach your notebook to the cluster and use Hnswlib spark!

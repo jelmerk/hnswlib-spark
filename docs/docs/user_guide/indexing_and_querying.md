@@ -1,34 +1,17 @@
 ---
 title: Indexing and querying
 parent: User guide
-nav_order: 1
+nav_order: 2
 ---
 
 # Indexing and querying
 
+This page shows how to build an index and query it. How the index works is explained in
+[How it works]({{ site.baseurl }}{% link docs/user_guide/how_it_works.md %}).
+
 ## Indexing
 
-Apache Spark operates in a master-worker model where the driver program orchestrates execution, 
-manages the DAG (Directed Acyclic Graph) of tasks, and coordinates data shuffling between stages. 
-
-The driver communicates with executors, which are distributed across a cluster and handle task execution.
-
-Each executor is a JVM process running on a worker node, allocated multiple task slots, 
-where each slot represents a unit of parallelism. Traditionally, a task in Spark runs within a single task slot,
-utilizing one CPU core, meaning that if an executor has four cores, it can run up to four tasks in parallel,
-assuming four slots are allocated.
-
-However, with stage-level scheduling, Spark introduced the flexibility to assign multiple CPU cores to a single task,
-changing the traditional execution model. 
-
-This is particularly useful for building distributed HNSW indexes, as the indexing process is highly multithreaded,
-and this allows us to create a small number of large indices rather than many fragmented ones.
-
-Creating a distributed knn index with hnsw spark is easy and can be accomplished within a few lines.
-
-{: .warning }
-Avoid using ephemeral resources like AWS spot instances for executors. Since indices reside in memory, losing an executor means they cannot be recovered.
-
+Creating a distributed index takes a few lines.
 
 {% tabs example_1 %}
 
@@ -73,53 +56,102 @@ val model = hnsw.fit(items)
 
 {% endtabs %}
 
-The input DataFrame (e.g., items) must contain two columns:
+The items DataFrame must contain two columns:
 
-- `id` - can be a long, int or string
+- `id` - the identifier of the item, a long, int or string. The column is set with `identifierCol`, which defaults to
+  `id`
 
-- `features` - can be a vector, sparse vector, float array, double array or quantized vector, see
-  [Quantizing vectors]({{ site.baseurl }}{% link docs/user_guide/vector_preprocessing.md %}#quantizing-vectors)
+- `features` - the vector of the item, a vector, sparse vector, float array, double array or quantized vector, see
+  [Quantizing vectors]({{ site.baseurl }}{% link docs/user_guide/reducing_memory.md %}#quantizing-vectors). The
+  column is set with `featuresCol`, which defaults to `features`
 
-- `distanceFunction` - one of bray-curtis, canberra, cosine, correlation, euclidean, inner-product, manhattan
+`HnswSimilarity` takes the following parameters
 
-- `numPartitions` Sets the number of shards to create. Fewer partitions are generally better, as more partitions speed up 
-indexing but can significantly slow down queries unless the data is pre-partitioned.
+- `distanceFunction` - one of `bray-curtis`, `canberra`, `cosine`, `correlation`, `euclidean`, `inner-product` or
+  `manhattan`, or the fully qualified class name of your own distance function. Defaults to `cosine`
 
-- `numThreads` Controls the number of CPU cores used for indexing a shard and cannot exceed the cores available on 
-an executor. It’s best to set this value equal to the executor’s core count for optimal performance.
+- `numPartitions` - the number of partitions the index is split into. Must be set
 
-- `k` Sets the number of similar matches to return
+- `numThreads` - the number of cores each partition is built and searched with. Cannot exceed the number of cores of
+  an executor, and is best set to it. Must be set
 
-- `m` The maximum number of bi-directional connections (neighbors) per node. Higher values improve recall but increase memory usage and search time.
+- `k` - the number of nearest neighbors to return. Defaults to 5
 
-- `ef` The size of the dynamic candidate list during the search. A higher ef improves recall at the cost of search speed.
+- `m` - the maximum number of links of an item, `2 × m` in the bottom layer. Defaults to 16
 
-- `efConstruction` Similar to ef, but used during index construction. A higher efConstruction results in a more accurate graph with better recall but increases indexing time and memory usage
+- `efConstruction` - the length of the list of nearest items while building. Defaults to 200
 
-After fitting the model, the Spark UI will show running tasks even after the fit method returns.
+- `ef` - the length of the list of nearest items while searching. Defaults to 200
+
+See [How hnsw works]({{ site.baseurl }}{% link docs/user_guide/how_it_works.md %}#how-hnsw-works) for what `m`,
+`efConstruction` and `ef` do, and [Tuning]({{ site.baseurl }}{% link docs/user_guide/tuning.md %}) for how to choose
+them
+
+- `numReplicas` - the number of additional copies of each partition, see
+  [Adding replicas]({{ site.baseurl }}{% link docs/user_guide/speeding_up_queries.md %}#adding-replicas). Defaults to 0
+
+- `partitionCol` and `queryPartitionsCol` - the partition of each item and the partitions to search for each query,
+  see [Partitioning by similarity]({{ site.baseurl }}{% link docs/user_guide/partitioning.md %})
+
+- `predictionCol` - the column the nearest neighbors are written to. Defaults to `prediction`
+
+- `initialModelPath` - the path of a saved model to add the items to, see
+  [Appending to an existing index](#appending-to-an-existing-index)
+
+### Cosine distance and inner product
+
+The cosine distance of two vectors equals the inner product distance of the same vectors scaled to unit length.
+`Normalizer` scales vectors to unit length, so searching normalized vectors by `inner-product` finds the same nearest
+items as `cosine`, and can be faster, see
+[Searching by inner product instead of cosine]({{ site.baseurl }}{% link docs/user_guide/speeding_up_queries.md %}#searching-by-inner-product-instead-of-cosine).
+Normalize the queries with the same `Normalizer`, which a pipeline does automatically. Quantized vectors cannot be searched by `cosine`, and the `inner-product` distance of
+`BalancedPartitioner` assumes vectors of unit length, so both need normalized vectors to find the nearest items by
+cosine distance.
+
+{% tabs example_9 %}
+
+{% tab example_9 python %}
+```python
+from pyspark_hnsw.linalg import Normalizer
+
+normalizer = Normalizer(inputCol="features", outputCol="normalizedFeatures")
+
+normalizer.transform(items)
+
+```
+{% endtab %}
+
+{% tab example_9 scala %}
+```scala
+import com.github.jelmerk.spark.linalg.Normalizer
+
+val normalizer = new Normalizer()
+  .setInputCol("features")
+  .setOutputCol("normalizedFeatures")
+
+normalizer.transform(items)
+```
+{% endtab %}
+
+{% endtabs %}
+
+### Releasing the resources of a model
+
+The tasks that serve the index keep running after `fit` returns, so the Spark UI shows running tasks.
 
 ![image]({{ site.baseurl }}/assets/images/job_group.png)
 
-Each task reserves 2 cores (as set by numThreads) and retains cluster resources until the model is explicitly released 
-by calling `close()` on the model. Models are `AutoCloseable`, so in Python you can use them in a `with` block and in
-Scala 2.13 with `scala.util.Using`.
+Each task keeps its `numThreads` cores and the memory of its index until the model is released by calling `close()`
+on it. Models are `AutoCloseable`, so in Python you can use them in a `with` block and in Scala 2.13 with
+`scala.util.Using`.
 
-Each task starts a gRPC service for querying the index and registers itself with the driver once the service is running. 
-The fit method completes when all partitions are registered, but the tasks continue running in the background.
-
-`partitionSummaries()` on the model returns a DataFrame with a row for each partition: the number of items in it
-(`size`), the approximate heap memory its index uses in bytes (`ramBytesUsed`), the number of searches its replicas
-answered since the model was created (`numSearches`), the time they spent on them in milliseconds (`searchMillis`),
-and the hosts serving its replicas. `numSearches` and `searchMillis` add up all replicas of the partition.
-
-Queries finish when the busiest replica has answered its searches. Each batch of queries goes to a random replica of
-every partition, so `searchMillis` divided by the number of hosts is the load on each replica of a partition. The
-partition with the highest load per replica compared to the average shows how much query throughput uneven load costs,
-and which partitions are hot.
+`partitionSummaries()` on the model shows how many items, how much memory and how much query load each partition has,
+see
+[Measuring recall and speed]({{ site.baseurl }}{% link docs/user_guide/evaluating_accuracy.md %}#measuring-memory-and-load).
 
 ## Querying
 
-To query the index you call transform on the produced model. 
+To query the index you call transform on the produced model.
 
 {% tabs example_2 %}
 
@@ -141,13 +173,9 @@ The query DataFrame (e.g., queries) must contain one column:
 
 - `features` - must match the type and dimensionality of the features column in the input DataFrame
 
-The output dataframe produced by transform will include an additional column, `prediction` by default. 
-It contains an array of up to k structs, each with a neighbor and distance field. Neighbor is the identifier of the 
-item matched, the distance indicates how far the item is removed from the query Smaller distances indicate that the 
-index item is closer to the query. 
-
-The prediction is obtained by querying all shards through their gRPC APIs for the top k items and selecting the closest 
-k items from the combined result list.
+The output DataFrame produced by transform includes an additional column, `prediction` by default. It contains an array
+of up to `k` structs, each with a `neighbor` and a `distance` field. `neighbor` is the identifier of the matched item,
+and `distance` is its distance to the query. Smaller distances mean the item is closer to the query.
 
 ## Saving and loading the model
 
@@ -180,18 +208,15 @@ val loaded = HnswSimilarityModel.read.load(path)
 
 ## Appending to an existing index
 
-To append to an index, first save it, then reference the output path when creating a new model. The types of the 
-input dataframe must match that of the initial model. The number of partitions must match that of the initial model
-
-To append to an index, save it first, then use the output path when creating a new model.
-The input dataframe’s types must match the types used to construct the initial model.
-
-It is not possible to change the partition count when appending to an existing index.
+To add items to an index, save its model first, and set `initialModelPath` to the path it was saved to when fitting
+a new model. The new model holds the items of the saved model and the new items. The new items must have the same
+identifier and vector types as the saved model, and the new model must have the same `numPartitions`. It uses the
+distance function of the saved model, and the same partitioning: if the saved model was partitioned by a
+`partitionCol`, the new items need one too.
 
 {: .warning }
-Indices are limited by executor memory. 
-When appending to an index, ensure ample memory headroom. You may want to over partition to avoid exceeding memory 
-limits in the future.
+Indices are limited by executor memory. Each partition grows with the items added to it, so leave enough memory
+headroom, or use more partitions from the start.
 
 {% tabs example_6 %}
 
@@ -199,14 +224,14 @@ limits in the future.
 ```python
 from pyspark_hnsw.knn import HnswSimilarity
 
-items = spark.table("items") # Must match the data types of the initial model
+items = spark.table("items")  # must have the same types as the items of the saved model
 
 hnsw = HnswSimilarity(
     identifierCol='id',
     featuresCol='features',
-    numPartitions=2,
-    numThreads=2, # Must match the number of partitions in the initial model
-    initialModelPath=path, # Location where your model is saved.
+    numPartitions=2,  # must match the number of partitions of the saved model
+    numThreads=2,
+    initialModelPath=path,  # where the model was saved
 )
 
 model = hnsw.fit(items)
@@ -217,15 +242,14 @@ model = hnsw.fit(items)
 ```scala
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
 
-val items = spark.table("items") // Must match the data types of the initial model
+val items = spark.table("items") // must have the same types as the items of the saved model
 
 val hnsw = new HnswSimilarity()
   .setIdentifierCol("id")
   .setFeaturesCol("features")
-  .setNumPartitions(2) // Must match the number of partitions in the initial model
+  .setNumPartitions(2) // must match the number of partitions of the saved model
   .setNumThreads(2)
-  .setInitialModelPath(path) // Location where your model is saved.
-  
+  .setInitialModelPath(path) // where the model was saved
 
 val model = hnsw.fit(items)
 ```

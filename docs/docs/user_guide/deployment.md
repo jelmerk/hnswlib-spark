@@ -6,48 +6,10 @@ nav_order: 4
 
 # Deployment
 
-## Replicating indices
+## Choosing executors
 
-More shards speed up indexing but often slow down querying since each shard must be searched. To improve query speed, 
-use index replicas. Adding a single replica doubles the query capacity per shard
-
-To add query replicas, set the numReplicas parameter on the model.
-
-{% tabs example_4 %}
-
-{% tab example_4 python %}
-```python
-from pyspark_hnsw.knn import HnswSimilarity
-
-hnsw = HnswSimilarity(
-    identifierCol='id',
-    featuresCol='features',
-    numPartitions=2,
-    numReplicas=1, # configure 1 replica
-    numThreads=2,
-)
-
-model = hnsw.fit(items)
-```
-{% endtab %}
-
-{% tab example_4 scala %}
-```scala
-import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
-
-val hnsw = new HnswSimilarity()
-  .setIdentifierCol("id")
-  .setFeaturesCol("features")
-  .setNumPartitions(2)
-  .setNumReplicas(1) // configure 1 replica
-  .setNumThreads(2)
-  
-
-val model = hnsw.fit(items)
-```
-{% endtab %}
-
-{% endtabs %}
+The indices only exist in the memory of the executors, so an index whose executor is lost cannot be recovered.
+Avoid ephemeral resources such as AWS spot instances for the executors that hold the index.
 
 ## Securing the traffic between index servers
 

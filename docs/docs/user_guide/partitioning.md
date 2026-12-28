@@ -1,7 +1,8 @@
 ---
 title: Partitioning by similarity
-parent: User guide
-nav_order: 2
+parent: Speeding up queries
+grand_parent: Tuning
+nav_order: 1
 ---
 
 # Partitioning by similarity
@@ -15,8 +16,8 @@ the number of items in the index, so searching 64 partitions of a million items 
 single index of 64 million items. Every partition also returns its own `k` best candidates, which are sent back and
 merged. The work per query therefore grows almost in proportion to the number of partitions. Adding partitions lets an
 index hold more items, but every query then keeps more executor cores busy, so the same cluster answers fewer queries
-per second. [Replicas]({{ site.baseurl }}{% link docs/user_guide/deployment.md %}#replicating-indices) make up for that
-by adding executors that hold a copy of the index, at the cost of the memory those copies take.
+per second. [Replicas]({{ site.baseurl }}{% link docs/user_guide/speeding_up_queries.md %}#adding-replicas) make up for
+that by adding executors that hold a copy of the index, at the cost of the memory those copies take.
 
 `BalancedPartitioner` instead puts items that are close to each other in the same partition, and tells each query
 which few partitions hold its neighbors. A query then searches only those partitions.
@@ -35,11 +36,8 @@ are close together, but of very different sizes. `BalancedPartitioner` aims for 
 
 ## When to use it
 
-First use as few partitions as the memory of the executors allows.
-[`numThreads`]({{ site.baseurl }}{% link docs/user_guide/indexing_and_querying.md %}#indexing) lets a partition be built
-and searched with all cores of an executor, so a few large partitions are usually better than many small ones: a
-search of a large partition takes only a little longer than a search of a small one, and a query that searches every
-partition misses none of its neighbors.
+First use as few partitions as the memory of the executors allows, see
+[Use few large partitions]({{ site.baseurl }}{% link docs/user_guide/speeding_up_queries.md %}#use-few-large-partitions).
 
 Use `BalancedPartitioner` when
 
@@ -261,9 +259,10 @@ The fitted partitioner model is the first stage of the pipeline model, `model.st
 in Scala. The examples below call it `partitioner_model` and `partitionerModel`. Its `partitionSizes()` method returns
 a DataFrame with the number of items and fine clusters in each partition, as counted when the partitioner was fitted.
 
-To combine partitioning with [quantization]({{ site.baseurl }}{% link docs/user_guide/vector_preprocessing.md %}#quantizing-vectors), put the partitioner before the quantizer, so it
-clusters the original vectors: a `Normalizer`, then the `BalancedPartitioner` with `inner-product`, then the
-`ScalarQuantizer`, then the index with `inner-product` on the quantized column.
+To combine partitioning with
+[quantization]({{ site.baseurl }}{% link docs/user_guide/reducing_memory.md %}#quantizing-vectors), put the partitioner
+before the quantizer, so it clusters the original vectors: a `Normalizer`, then the `BalancedPartitioner` with
+`inner-product`, then the `ScalarQuantizer`, then the index with `inner-product` on the quantized column.
 
 ### Parameters
 
@@ -330,8 +329,9 @@ cluster centers.
   Above it, `seed` no longer makes the assignment reproducible, because it does not control how the hnsw index is
   built. Defaults to 4096
 
-When Spark serializes with Kryo, set the [registrator]({{ site.baseurl }}{% link docs/user_guide/deployment.md %}#using-kryo-serialization) so the
-hnsw index over the cluster centers can be sent to the executors.
+When Spark serializes with Kryo, set the
+[registrator]({{ site.baseurl }}{% link docs/user_guide/deployment.md %}#using-kryo-serialization) so the hnsw index
+over the cluster centers can be sent to the executors.
 
 The partitioner model broadcasts its cluster centers to the executors. Call `close()` on it to release them when you
 are done routing.
