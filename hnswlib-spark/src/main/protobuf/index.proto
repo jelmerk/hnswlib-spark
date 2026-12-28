@@ -6,13 +6,14 @@ package com.github.jelmerk;
 
 service IndexService {
   rpc Search (stream SearchRequest) returns (stream SearchResponse) {}
-  rpc SaveIndex (SaveIndexRequest) returns (SaveIndexResponse) {}
+  rpc Save (SaveRequest) returns (SaveResponse) {}
   rpc Summary (SummaryRequest) returns (SummaryResponse) {}
 }
 
 message SearchRequest {
   Vector vector = 1;
   int32 k = 2;
+  bool include_labels = 3;
 }
 
 message SearchResponse {
@@ -22,6 +23,8 @@ message SearchResponse {
 message Result {
   Id id = 1;
   Distance distance = 2;
+  optional double label = 3;
+  optional double weight = 4;
 }
 
 message Id {
@@ -72,11 +75,11 @@ message QuantizedVector {
   repeated float factors = 2 [(scalapb.field).collection_type="Array"];
 }
 
-message SaveIndexRequest {
+message SaveRequest {
   string path = 1;
 }
 
-message SaveIndexResponse {
+message SaveResponse {
   int64 bytes_written = 1;
 }
 

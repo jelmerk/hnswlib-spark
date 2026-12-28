@@ -21,8 +21,8 @@ class BearerTokenSpec extends AnyWordSpec {
   private object SummaryIndexService extends IndexService {
     override def search(responseObserver: StreamObserver[SearchResponse]): StreamObserver[SearchRequest] =
       throw new UnsupportedOperationException
-    override def saveIndex(request: SaveIndexRequest): Future[SaveIndexResponse] = Future.never
-    override def summary(request: SummaryRequest): Future[SummaryResponse]       = Future.successful(SummaryResponse(3))
+    override def save(request: SaveRequest): Future[SaveResponse]          = Future.never
+    override def summary(request: SummaryRequest): Future[SummaryResponse] = Future.successful(SummaryResponse(3))
   }
 
   private def withIndexServer[T](token: BearerToken)(fn: ManagedChannel => T): T = {

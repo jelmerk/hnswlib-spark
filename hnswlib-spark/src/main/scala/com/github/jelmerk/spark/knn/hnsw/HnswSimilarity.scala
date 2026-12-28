@@ -178,18 +178,8 @@ private[knn] class HnswSimilarityModelImpl[
 
 object HnswSimilarity extends DefaultParamsReadable[HnswSimilarity]
 
-/** Nearest neighbor search using the approximative hnsw algorithm.
-  *
-  * @param uid
-  *   identifier
-  */
-class HnswSimilarity(override val uid: String)
-    extends KnnAlgorithm[HnswSimilarityModel](uid)
-    with HnswParams
-    with HnswIndexLoader
-    with HnswModelCreator {
-
-  def this() = this(Identifiable.randomUID("hnsw"))
+/** Builds hnsw indices. */
+private[hnsw] trait HnswIndexCreator extends IndexCreator with HnswIndexType with HnswParams {
 
   /** @group setParam */
   def setM(value: Int): this.type = set(m, value)
@@ -252,6 +242,20 @@ class HnswSimilarity(override val uid: String)
   override protected def emptyIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance]
       : HnswIndex[TId, TVector, TItem, TDistance] =
     HnswIndex.empty[TId, TVector, TItem, TDistance]
+}
+
+/** Nearest neighbor search using the approximative hnsw algorithm.
+  *
+  * @param uid
+  *   identifier
+  */
+class HnswSimilarity(override val uid: String)
+    extends KnnAlgorithm[HnswSimilarityModel](uid)
+    with HnswIndexCreator
+    with HnswIndexLoader
+    with HnswModelCreator {
+
+  def this() = this(Identifiable.randomUID("hnsw"))
 
   override def copy(extra: ParamMap): HnswSimilarity = defaultCopy(extra)
 }
