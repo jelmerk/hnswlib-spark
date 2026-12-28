@@ -23,15 +23,6 @@ schema with a volume and a job that
 
 All indices use the euclidean distance and are built one after the other, so they don't compete for the cluster.
 
-## Installing the partitioner
-
-The partitioner is not released yet. Publish a snapshot of the branch with the publish snapshot workflow:
-
-    gh workflow run publish-snapshot.yml --ref <branch>
-
-The summary of the run lists the published version, for example `2.0.0-4-2dde483b-SNAPSHOT`. Pass it to the bundle with
-`--var="hnswlib_version=<version>"`. The job installs it from the Maven Central snapshot repository.
-
 ## Setting up the project
 
 Make sure you have the following
@@ -48,7 +39,7 @@ Use `--var` to override the defaults. `node_type_id` must be an instance type of
 
 | variable          | default                    | description                                                                 |
 |-------------------|----------------------------|-----------------------------------------------------------------------------|
-| `hnswlib_version` |                            | version of the hnswlib-spark snapshot to install, required                  |
+| `hnswlib_version` | `2.1.0`                    | version of hnswlib-spark to install                                         |
 | `catalog`         | `main`                     | catalog in which the schema is created                                      |
 | `node_type_id`    | `i3.2xlarge`               | instance type of the driver and workers                                     |
 | `num_workers`     | `8`                        | number of workers                                                           |

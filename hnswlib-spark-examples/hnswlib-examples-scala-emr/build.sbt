@@ -7,7 +7,7 @@ scalacOptions ++= Seq("-release", "17", "-deprecation", "-feature")
 
 libraryDependencies ++= Seq(
   "org.apache.spark"   %% "spark-mllib"       % "4.1.3" % Provided,
-  "com.github.jelmerk" %% "hnswlib-spark_4_1" % "2.0.0" % Provided
+  "com.github.jelmerk" %% "hnswlib-spark_4_1" % "2.1.0" % Provided
 )
 
 Compile / packageBin / artifactPath := target.value / "hnswlib-examples-scala-emr.jar"

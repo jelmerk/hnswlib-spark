@@ -37,7 +37,8 @@ variables:
     description: Location of the Deep1B files
     default: https://storage.yandexcloud.net/yandex-research/ann-datasets/DEEP
   hnswlib_version:
-    description: Version of the hnswlib-spark snapshot to install, as reported by the publish snapshot workflow
+    description: Version of hnswlib-spark to install
+    default: 2.1.0
 
 targets:
   dev:

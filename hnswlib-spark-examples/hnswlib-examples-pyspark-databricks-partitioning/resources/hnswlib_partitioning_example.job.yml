@@ -45,7 +45,6 @@ resources:
           libraries: &hnswlib_libraries
             - maven:
                 coordinates: com.github.jelmerk:hnswlib-spark_4_1_2.13:${var.hnswlib_version}
-                repo: https://central.sonatype.com/repository/maven-snapshots/
           spark_python_task:
             python_file: ../src/partition.py
             parameters:
