@@ -1,0 +1,40 @@
+.viz {
+    --surface: #ffffff;
+    --ink: #1f2328;
+    --muted: #5b636d;
+    --edge: #c3cad2;
+    --band: rgba(37, 125, 224, 0.08);
+    --neutral: #8b949e;
+    --s1: #257de0;
+    --s2: #f47230;
+    --s3: #00b894;
+    display: block;
+    width: 100%;
+    max-width: 600px;
+    height: auto;
+}
+
+html[data-theme="dark"] .viz {
+    --surface: #27262b;
+    --ink: #e6e8eb;
+    --muted: #a3abb5;
+    --edge: #4a525c;
+    --band: rgba(51, 140, 237, 0.12);
+    --neutral: #8b949e;
+    --s1: #338ced;
+    --s2: #e76624;
+    --s3: #00a888;
+}
+
+.viz .lbl { font-size: 13px; fill: var(--ink); }
+.viz .lbl-strong { font-size: 13px; fill: var(--ink); font-weight: 600; }
+.viz .lbl-muted { font-size: 12px; fill: var(--muted); }
+
+figure.figure {
+    margin: 1.5rem 0;
+}
+
+figure.figure figcaption {
+    font-size: 0.85em;
+    margin-top: 0.5rem;
+}

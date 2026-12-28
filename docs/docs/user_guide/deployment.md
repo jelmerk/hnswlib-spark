@@ -39,7 +39,7 @@ val hnsw = new HnswSimilarity()
   .setIdentifierCol("id")
   .setFeaturesCol("features")
   .setNumPartitions(2)
-  .setNumReplicas(2) // configure 1 replica
+  .setNumReplicas(1) // configure 1 replica
   .setNumThreads(2)
   
 
