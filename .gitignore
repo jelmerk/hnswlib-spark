@@ -26,3 +26,5 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+# Sphinx
+hnswlib-spark/pydocs/_build/

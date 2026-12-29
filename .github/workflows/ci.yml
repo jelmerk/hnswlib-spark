@@ -8,12 +8,19 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - 'hnswlib-spark/pydocs/**'
+      - '.readthedocs.yaml'
   push:
     branches:
       - master
     tags-ignore:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'hnswlib-spark/pydocs/**'
+      - '.readthedocs.yaml'
 
 jobs:
   ci-pipeline:
