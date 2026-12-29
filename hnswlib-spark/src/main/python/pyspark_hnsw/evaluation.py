@@ -1,3 +1,5 @@
+from typing import Any, Dict
+
 # noinspection PyProtectedMember
 from pyspark.ml.evaluation import JavaEvaluator
 from pyspark.ml.param.shared import Params, Param, TypeConverters
@@ -36,6 +38,8 @@ class KnnSimilarityEvaluator(
     .. versionadded:: 2.0.0
     """
 
+    _input_kwargs: Dict[str, Any]
+
     _java_class = "com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator"
 
     approximateNeighborsCol: Param[str] = Param(
@@ -55,9 +59,9 @@ class KnnSimilarityEvaluator(
     @keyword_only
     def __init__(
         self,
-        approximateNeighborsCol="approximateNeighbors",
-        exactNeighborsCol="exactNeighbors",
-    ):
+        approximateNeighborsCol: str = "approximateNeighbors",
+        exactNeighborsCol: str = "exactNeighbors",
+    ) -> None:
         super(JavaEvaluator, self).__init__()
         self._java_obj = self._new_java_obj(self._java_class, self.uid)
         self._setDefault(
@@ -103,8 +107,8 @@ class KnnSimilarityEvaluator(
     @keyword_only
     def setParams(
         self,
-        approximateNeighborsCol="approximateNeighbors",
-        exactNeighborsCol="exactNeighbors",
+        approximateNeighborsCol: str = "approximateNeighbors",
+        exactNeighborsCol: str = "exactNeighbors",
     ) -> "KnnSimilarityEvaluator":
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))

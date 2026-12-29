@@ -1,7 +1,7 @@
 from importlib.metadata import version as _distribution_version
 
 
-def version():
+def version() -> str:
     """Returns the current Hnswlib version.
 
     Returns

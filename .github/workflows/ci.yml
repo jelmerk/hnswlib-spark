@@ -65,4 +65,4 @@ jobs:
             3.10
             3.11
       - name: Build and test
-        run: sbt clean scalafmtCheckAll scapegoat blackCheck flake8 +test +mimaReportBinaryIssues pyTest
+        run: sbt clean scalafmtCheckAll scapegoat blackCheck flake8 mypy +test +mimaReportBinaryIssues pyTest

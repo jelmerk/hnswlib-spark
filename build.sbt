@@ -13,6 +13,7 @@ lazy val pyTest           = taskKey[Unit]("Run the python tests")
 lazy val black            = taskKey[Unit]("Run the black code formatter")
 lazy val blackCheck       = taskKey[Unit]("Run the black code formatter in check mode")
 lazy val flake8           = taskKey[Unit]("Run the flake8 style enforcer")
+lazy val mypy             = taskKey[Unit]("Run the mypy type checker")
 lazy val pyPackage        = taskKey[Unit]("Package python code")
 lazy val pyPublish        = taskKey[Unit]("Publish python code")
 
@@ -185,7 +186,7 @@ lazy val uberJar = (project in file("hnswlib-spark"))
     createVirtualEnv := {
       val ret = (
         s"${pythonVersion.value} -m venv ${venvFolder.value}" #&&
-          s"${venvFolder.value}/bin/pip install wheel==0.42.0 pytest==7.4.3 pyspark[ml]==${sparkVersion.value} black==23.3.0 flake8==5.0.4 build==1.2.2.post1 twine==6.0.1"
+          s"${venvFolder.value}/bin/pip install wheel==0.42.0 pytest==7.4.3 pyspark[ml]==${sparkVersion.value} black==23.3.0 flake8==5.0.4 mypy==1.13.0 build==1.2.2.post1 twine==6.0.1"
       ).!
       require(ret == 0, "Creating venv failed")
     },
@@ -226,6 +227,14 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       require(ret == 0, "Flake8 failed")
     },
     flake8    := flake8.dependsOn(createVirtualEnv).value,
+    mypy      := {
+      val ret = Process(
+        Seq(s"${venvFolder.value}/bin/mypy", "--config-file", "mypy.ini", "-p", "pyspark_hnsw"),
+        cwd = baseDirectory.value
+      ).!
+      require(ret == 0, "Mypy failed")
+    },
+    mypy      := mypy.dependsOn(createVirtualEnv).value,
     pyPackage := {
       val venv = venvFolder.value
       val ret  = Process(

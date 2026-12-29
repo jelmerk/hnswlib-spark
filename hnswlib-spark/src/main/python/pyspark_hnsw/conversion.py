@@ -1,3 +1,5 @@
+from typing import Any, Dict, Optional
+
 from pyspark.ml.param.shared import (
     Params,
     Param,
@@ -44,6 +46,8 @@ class VectorConverter(
     .. versionadded:: 2.0.0
     """
 
+    _input_kwargs: Dict[str, Any]
+
     _java_class = "com.github.jelmerk.spark.conversion.VectorConverter"
 
     outputType: Param[str] = Param(
@@ -54,7 +58,12 @@ class VectorConverter(
     )
 
     @keyword_only
-    def __init__(self, inputCol=None, outputCol=None, outputType="array<float>"):
+    def __init__(
+        self,
+        inputCol: Optional[str] = None,
+        outputCol: Optional[str] = None,
+        outputType: str = "array<float>",
+    ) -> None:
         """
         __init__(self, inputCol=None, outputCol=None, outputType="array<float>")
         """
@@ -98,7 +107,10 @@ class VectorConverter(
 
     @keyword_only
     def setParams(
-        self, inputCol=None, outputCol=None, outputType="array<float>"
+        self,
+        inputCol: Optional[str] = None,
+        outputCol: Optional[str] = None,
+        outputType: str = "array<float>",
     ) -> "VectorConverter":
         """
         setParams(self, inputCol=None, outputCol=None, outputType="array<float>")

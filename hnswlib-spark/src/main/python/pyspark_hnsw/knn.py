@@ -1,4 +1,4 @@
-from typing import Any, Dict
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from pyspark.ml.wrapper import JavaEstimator, JavaModel
 from pyspark.ml.param.shared import (
@@ -16,6 +16,9 @@ from pyspark import keyword_only
 
 from pyspark.ml.util import JavaMLWritable
 from pyspark_hnsw.util import HnswLibMLReader, HnswLibMLReadable, _without_none
+
+if TYPE_CHECKING:
+    from py4j.java_gateway import JavaObject
 
 
 __all__ = [
@@ -402,18 +405,18 @@ class BruteForceSimilarity(
     @keyword_only
     def __init__(
         self,
-        identifierCol="id",
-        partitionCol=None,
-        queryPartitionsCol=None,
-        numThreads=None,
-        featuresCol="features",
-        predictionCol="prediction",
-        numPartitions=None,
-        numReplicas=0,
-        k=5,
-        distanceFunction="cosine",
-        initialModelPath=None,
-    ):
+        identifierCol: str = "id",
+        partitionCol: Optional[str] = None,
+        queryPartitionsCol: Optional[str] = None,
+        numThreads: Optional[int] = None,
+        featuresCol: str = "features",
+        predictionCol: str = "prediction",
+        numPartitions: Optional[int] = None,
+        numReplicas: int = 0,
+        k: int = 5,
+        distanceFunction: str = "cosine",
+        initialModelPath: Optional[str] = None,
+    ) -> None:
         super(BruteForceSimilarity, self).__init__()
         self._java_obj = self._new_java_obj(self._java_class, self.uid)
 
@@ -512,22 +515,22 @@ class BruteForceSimilarity(
     @keyword_only
     def setParams(
         self,
-        identifierCol="id",
-        queryPartitionsCol=None,
-        partitionCol=None,
-        numThreads=None,
-        featuresCol="features",
-        predictionCol="prediction",
-        numPartitions=None,
-        numReplicas=0,
-        k=5,
-        distanceFunction="cosine",
-        initialModelPath=None,
+        identifierCol: str = "id",
+        queryPartitionsCol: Optional[str] = None,
+        partitionCol: Optional[str] = None,
+        numThreads: Optional[int] = None,
+        featuresCol: str = "features",
+        predictionCol: str = "prediction",
+        numPartitions: Optional[int] = None,
+        numReplicas: int = 0,
+        k: int = 5,
+        distanceFunction: str = "cosine",
+        initialModelPath: Optional[str] = None,
     ) -> "BruteForceSimilarity":
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))
 
-    def _create_model(self, java_model) -> BruteForceSimilarityModel:
+    def _create_model(self, java_model: "JavaObject") -> BruteForceSimilarityModel:
         return BruteForceSimilarityModel(java_model)
 
 
@@ -622,27 +625,29 @@ class HnswSimilarity(
     .. versionadded:: 2.0.0
     """
 
+    _input_kwargs: Dict[str, Any]
+
     _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarity"
 
     # noinspection PyUnusedLocal
     @keyword_only
     def __init__(
         self,
-        identifierCol="id",
-        partitionCol=None,
-        queryPartitionsCol=None,
-        numThreads=None,
-        featuresCol="features",
-        predictionCol="prediction",
-        m=16,
-        ef=200,
-        efConstruction=200,
-        numPartitions=None,
-        numReplicas=0,
-        k=5,
-        distanceFunction="cosine",
-        initialModelPath=None,
-    ):
+        identifierCol: str = "id",
+        partitionCol: Optional[str] = None,
+        queryPartitionsCol: Optional[str] = None,
+        numThreads: Optional[int] = None,
+        featuresCol: str = "features",
+        predictionCol: str = "prediction",
+        m: int = 16,
+        ef: int = 200,
+        efConstruction: int = 200,
+        numPartitions: Optional[int] = None,
+        numReplicas: int = 0,
+        k: int = 5,
+        distanceFunction: str = "cosine",
+        initialModelPath: Optional[str] = None,
+    ) -> None:
         super(HnswSimilarity, self).__init__()
         self._java_obj = self._new_java_obj(self._java_class, self.uid)
 
@@ -765,25 +770,25 @@ class HnswSimilarity(
     @keyword_only
     def setParams(
         self,
-        identifierCol="id",
-        partitionCol=None,
-        queryPartitionsCol=None,
-        numThreads=None,
-        featuresCol="features",
-        predictionCol="prediction",
-        m=16,
-        ef=200,
-        efConstruction=200,
-        numPartitions=None,
-        numReplicas=0,
-        k=5,
-        distanceFunction="cosine",
-        initialModelPath=None,
+        identifierCol: str = "id",
+        partitionCol: Optional[str] = None,
+        queryPartitionsCol: Optional[str] = None,
+        numThreads: Optional[int] = None,
+        featuresCol: str = "features",
+        predictionCol: str = "prediction",
+        m: int = 16,
+        ef: int = 200,
+        efConstruction: int = 200,
+        numPartitions: Optional[int] = None,
+        numReplicas: int = 0,
+        k: int = 5,
+        distanceFunction: str = "cosine",
+        initialModelPath: Optional[str] = None,
     ) -> "HnswSimilarity":
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))
 
-    def _create_model(self, java_model) -> HnswSimilarityModel:
+    def _create_model(self, java_model: "JavaObject") -> HnswSimilarityModel:
         return HnswSimilarityModel(java_model)
 
 

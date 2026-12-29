@@ -7,7 +7,7 @@ from pyspark.mllib.common import inherit_doc
 from pyspark.sql import SparkSession
 
 # noinspection PyProtectedMember
-from pyspark.ml.util import JavaMLReadable, MLReadable, MLReader, _jvm
+from pyspark.ml.util import MLReadable, MLReader, _jvm
 
 __all__ = ["HnswLibMLReader", "HnswLibMLReadable", "closing_stages"]
 
@@ -21,7 +21,7 @@ class HnswLibMLReader(MLReader[RL]):
     (Private) Specialization of :py:class:`MLReader` for :py:class:`JavaParams` types
     """
 
-    def __init__(self, clazz: Type["JavaMLReadable[RL]"], java_class: str) -> None:
+    def __init__(self, clazz: Type["HnswLibMLReadable[RL]"], java_class: str) -> None:
         super(HnswLibMLReader, self).__init__()
         self._clazz = clazz
         self.java_class = java_class
@@ -32,7 +32,7 @@ class HnswLibMLReader(MLReader[RL]):
         if not isinstance(path, str):
             raise TypeError("path should be a string, got type %s" % type(path))
         java_obj = self._jread.load(path)
-        return self._clazz._from_java(java_obj)
+        return self._clazz._from_java(java_obj)  # type: ignore[attr-defined]
 
     def session(self: JR, sparkSession: SparkSession) -> JR:
         """Sets the Spark Session to use for loading."""
@@ -41,7 +41,7 @@ class HnswLibMLReader(MLReader[RL]):
 
     @classmethod
     def _load_java_obj(
-        cls, clazz: Type["JavaMLReadable[RL]"], java_class: str
+        cls, clazz: Type["HnswLibMLReadable[RL]"], java_class: str
     ) -> "JavaObject":
         """Load the peer Java object of the ML instance."""
 

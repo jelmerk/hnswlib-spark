@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from pyspark.ml.param.shared import (
     HasFeaturesCol,
@@ -18,6 +18,9 @@ from pyspark.sql import DataFrame
 from pyspark import keyword_only
 
 from pyspark_hnsw.util import HnswLibMLReadable, _without_none
+
+if TYPE_CHECKING:
+    from py4j.java_gateway import JavaObject
 
 __all__ = ["BalancedPartitioner", "BalancedPartitionerModel"]
 
@@ -483,6 +486,8 @@ class BalancedPartitioner(
     .. versionadded:: 2.1.0
     """
 
+    _input_kwargs: Dict[str, Any]
+
     _java_class = "com.github.jelmerk.spark.partitioning.BalancedPartitioner"
 
     @keyword_only
@@ -706,5 +711,5 @@ class BalancedPartitioner(
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))
 
-    def _create_model(self, java_model) -> BalancedPartitionerModel:
+    def _create_model(self, java_model: "JavaObject") -> BalancedPartitionerModel:
         return BalancedPartitionerModel(java_model)

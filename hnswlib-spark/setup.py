@@ -9,6 +9,8 @@ setup(
     url="https://github.com/jelmerk/hnswlib/tree/master/hnswlib-pyspark",
     packages=find_packages(where="src/main/python"),
     package_dir={'': 'src/main/python'},
+    package_data={'pyspark_hnsw': ['py.typed']},
+    zip_safe=False,
     python_requires='>=3.7',
     license="Apache License 2.0",
     classifiers=[

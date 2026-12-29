@@ -1,3 +1,5 @@
+from typing import Any, Dict, Optional
+
 from pyspark.ml.param.shared import HasInputCol, HasOutputCol
 from pyspark.ml.wrapper import JavaTransformer
 from pyspark.ml.util import JavaMLWritable
@@ -37,10 +39,14 @@ class Normalizer(
     .. versionadded:: 2.0.0
     """
 
+    _input_kwargs: Dict[str, Any]
+
     _java_class = "com.github.jelmerk.spark.linalg.Normalizer"
 
     @keyword_only
-    def __init__(self, inputCol=None, outputCol=None):
+    def __init__(
+        self, inputCol: Optional[str] = None, outputCol: Optional[str] = None
+    ) -> None:
         """
         __init__(self, inputCol=None, outputCol=None)
         """
@@ -66,7 +72,9 @@ class Normalizer(
         return self._set(outputCol=value)
 
     @keyword_only
-    def setParams(self, inputCol=None, outputCol=None) -> "Normalizer":
+    def setParams(
+        self, inputCol: Optional[str] = None, outputCol: Optional[str] = None
+    ) -> "Normalizer":
         """
         setParams(self, inputCol=None, outputCol=None)
         Sets params for this Normalizer.

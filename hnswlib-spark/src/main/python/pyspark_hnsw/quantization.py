@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from pyspark.ml.param.shared import (
     HasInputCol,
@@ -16,6 +16,9 @@ from pyspark.mllib.common import inherit_doc
 from pyspark import keyword_only
 
 from pyspark_hnsw.util import HnswLibMLReadable, _without_none
+
+if TYPE_CHECKING:
+    from py4j.java_gateway import JavaObject
 
 __all__ = ["ScalarQuantizer", "ScalarQuantizerModel"]
 
@@ -131,6 +134,8 @@ class ScalarQuantizer(
     .. versionadded:: 2.1.0
     """
 
+    _input_kwargs: Dict[str, Any]
+
     _java_class = "com.github.jelmerk.spark.quantization.ScalarQuantizer"
 
     confidenceInterval: Param[float] = Param(
@@ -236,5 +241,5 @@ class ScalarQuantizer(
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))
 
-    def _create_model(self, java_model) -> ScalarQuantizerModel:
+    def _create_model(self, java_model: "JavaObject") -> ScalarQuantizerModel:
         return ScalarQuantizerModel(java_model)
