@@ -8,6 +8,8 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - 'hnswlib-spark/pydocs/**'
+      - '.readthedocs.yaml'
   push:
     branches:
       - master
