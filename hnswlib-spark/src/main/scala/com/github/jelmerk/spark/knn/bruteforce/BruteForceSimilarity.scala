@@ -73,7 +73,12 @@ object BruteForceSimilarityModel extends MLReadable[BruteForceSimilarityModel] {
   override def read: MLReader[BruteForceSimilarityModel] = new BruteForceModelReader
 }
 
-/** Model produced by `BruteForceSimilarity`. */
+/** Model fitted by [[BruteForceSimilarity]]. Its `transform` adds a column, set with `predictionCol`, holding the `k`
+  * nearest items of each query as an array of structs with a `neighbor` and a `distance` field, nearest first.
+  *
+  * The partitions of the index are served by long running Spark tasks that each occupy `numThreads` cores until the
+  * model is closed. Call `close` when the model is no longer needed.
+  */
 abstract class BruteForceSimilarityModel
     extends KnnModelBase[BruteForceSimilarityModel]
     with KnnModelParams
@@ -134,9 +139,29 @@ private[knn] class BruteForceSimilarityModelImpl[
 
 object BruteForceSimilarity extends DefaultParamsReadable[BruteForceSimilarity]
 
-/** Nearest neighbor search using a brute force approach. This will be very slow. It is in most cases not recommended
-  * for production use. But can be used to determine the accuracy of an approximative index.
+/** Exact nearest neighbor search, which compares each query with every item. Searching is slow, so it is rarely
+  * suitable for production use, but it finds the true nearest neighbors, which makes it useful for measuring the
+  * accuracy of an approximate index such as [[com.github.jelmerk.spark.knn.hnsw.HnswSimilarity HnswSimilarity]].
   *
+  * Fitting splits the items over `numPartitions` partitions and builds an index for each of them. The items need an
+  * identifier column, set with `identifierCol`, and a vector column, set with `featuresCol`. The vectors can be Spark
+  * ML vectors, float arrays, double arrays or quantized vectors.
+  *
+  * {{{
+  * val similarity = new BruteForceSimilarity()
+  *   .setIdentifierCol("id")
+  *   .setFeaturesCol("features")
+  *   .setNumPartitions(2)
+  *   .setNumThreads(2)
+  *   .setK(10)
+  *
+  * val model = similarity.fit(items)
+  * try model.transform(queries).show()
+  * finally model.close()
+  * }}}
+  *
+  * @see
+  *   [[https://www.hnswlib-spark.org/docs/user_guide/evaluating_accuracy.html Evaluating accuracy]]
   * @param uid
   *   identifier
   */

@@ -88,8 +88,33 @@ class ScalarQuantizer(
     HnswLibMLReadable["ScalarQuantizer"],
 ):
     """
-    Quantizes vectors to one byte per dimension. Index the output column with the euclidean or inner-product
-    distance function, and transform queries with the same fitted model.
+    Quantizes vectors to one byte per dimension.
+
+    Fitting computes one range for all dimensions from the quantiles of all values. Each value is then mapped to one of
+    256 steps within that range. :py:class:`~pyspark_hnsw.knn.HnswSimilarity` and
+    :py:class:`~pyspark_hnsw.knn.BruteForceSimilarity` index and search the output column with the ``euclidean`` and
+    ``inner-product`` distance functions. Queries must be transformed by the same model as the items, which a pipeline
+    does automatically.
+
+    See `Quantizing vectors <https://www.hnswlib-spark.org/docs/user_guide/reducing_memory.html#quantizing-vectors>`_.
+
+    Examples
+    --------
+    >>> pipeline = Pipeline(
+    ...     stages=[
+    ...         Normalizer(inputCol="features", outputCol="normalized"),
+    ...         ScalarQuantizer(inputCol="normalized", outputCol="quantized"),
+    ...         HnswSimilarity(
+    ...             identifierCol="id",
+    ...             featuresCol="quantized",
+    ...             distanceFunction="inner-product",
+    ...             numPartitions=2,
+    ...             numThreads=2,
+    ...         ),
+    ...     ]
+    ... )
+    >>> with closing_stages(pipeline.fit(items)) as model:
+    ...     model.transform(queries).show()
     """
 
     _java_class = "com.github.jelmerk.spark.quantization.ScalarQuantizer"
@@ -97,14 +122,15 @@ class ScalarQuantizer(
     confidenceInterval: Param[float] = Param(
         Params._dummy(),
         "confidenceInterval",
-        "share of values that falls within the range, centered on the median",
+        "share of values that falls within the range, centered on the median, in (0, 1]",
         typeConverter=TypeConverters.toFloat,
     )
 
     sampleSize: Param[int] = Param(
         Params._dummy(),
         "sampleSize",
-        "number of vectors the range is computed from",
+        "number of vectors the range is computed from (> 0). Fitting on more vectors computes the range from a "
+        + "random sample of about this many vectors",
         typeConverter=TypeConverters.toInt,
     )
 

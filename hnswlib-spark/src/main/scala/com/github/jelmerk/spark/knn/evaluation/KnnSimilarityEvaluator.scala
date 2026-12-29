@@ -12,10 +12,22 @@ import org.apache.spark.sql.types.{ArrayType, IntegerType, LongType, StringType,
 /** Companion class for KnnSimilarityEvaluator. */
 object KnnSimilarityEvaluator extends DefaultParamsReadable[KnnSimilarityEvaluator]
 
-/** Evaluator for knn algorithms, which expects two input columns, the exact neighbors and approximate neighbors. It
-  * compares the results to determine the accuracy of the approximate results. Typically you will want to compute this
-  * over a small sample given the cost of computing the exact results on a large index.
+/** Measures the recall of an approximate nearest neighbor search: the fraction of the exact nearest neighbors that the
+  * approximate search found. Both columns hold the output of a knn model, an array of structs with a `neighbor` and a
+  * `distance` field, typically from [[com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel HnswSimilarityModel]] and
+  * [[com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarityModel BruteForceSimilarityModel]]. Computing the exact
+  * neighbors is slow, so evaluate a small sample of queries.
   *
+  * {{{
+  * val evaluator = new KnnSimilarityEvaluator()
+  *   .setApproximateNeighborsCol("approximate")
+  *   .setExactNeighborsCol("exact")
+  *
+  * val recall = evaluator.evaluate(model.transform(queries))
+  * }}}
+  *
+  * @see
+  *   [[https://www.hnswlib-spark.org/docs/user_guide/evaluating_accuracy.html#measuring-recall Measuring recall]]
   * @param uid
   *   identifier
   */
@@ -49,12 +61,13 @@ class KnnSimilarityEvaluator(override val uid: String) extends Evaluator with De
   /** @group setParam */
   final def setExactNeighborsCol(value: String): this.type = set(exactNeighborsCol, value)
 
-  /** Returns the accuracy of the approximate results.
+  /** Returns the fraction of the exact neighbors that are among the approximate neighbors, over all rows. Returns 1
+    * when there are no exact neighbors.
     *
     * @param dataset
-    *   a dataset
+    *   a dataset with the exact and the approximate neighbors of each query
     * @return
-    *   the accuracy of the approximate results
+    *   the recall of the approximate results
     */
   override def evaluate(dataset: Dataset[_]): Double = {
     if (!dataset.columns.contains(getExactNeighborsCol))

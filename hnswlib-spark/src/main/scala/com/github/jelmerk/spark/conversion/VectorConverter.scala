@@ -24,7 +24,8 @@ private[conversion] object OutputTypes {
 
 private[conversion] trait VectorConverterParams extends HasInputCol with HasOutputCol {
 
-  /** Param for the type of vector to produce. one of array<float>, array<double>, vector Default: "array<float>"
+  /** Param for the type of vector to produce. One of "array<float>", "array<double>" or "vector". Default:
+    * "array<float>"
     *
     * @group param
     */
@@ -41,8 +42,21 @@ private[conversion] trait VectorConverterParams extends HasInputCol with HasOutp
   setDefault(outputType -> OutputTypes.FloatArray)
 }
 
-/** Converts the input vector to a vector of another type.
+/** Converts vectors between Spark ML vectors, float arrays and double arrays. Float arrays take half the memory of
+  * double arrays, and are the only type that can be compared with the JDK vector API. Converting a sparse vector to an
+  * array makes it dense.
   *
+  * {{{
+  * val converter = new VectorConverter()
+  *   .setInputCol("featuresAsMlLibVector")
+  *   .setOutputCol("features")
+  *   .setOutputType("array<float>")
+  *
+  * converter.transform(items)
+  * }}}
+  *
+  * @see
+  *   [[https://www.hnswlib-spark.org/docs/user_guide/reducing_memory.html#storing-floats Storing floats]]
   * @param uid
   *   identifier
   */

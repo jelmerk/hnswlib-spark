@@ -143,23 +143,13 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       "-skip-packages",
       "com.github.jelmerk.index:com.github.jelmerk.registration:org",
       "-doc-footer",
-      s"Hnswlib spark v.${version.value}"
+      s"Hnswlib spark v.${version.value}",
+      "-groups",
+      "-sourcepath",
+      (ThisBuild / baseDirectory).value.getAbsolutePath,
+      "-doc-source-url",
+      s"https://github.com/jelmerk/hnswlib-spark/tree/v${version.value}€{FILE_PATH}.scala"
     ),
-    apiMappings ++= {
-      Option(System.getProperty("sun.boot.class.path"))
-        .flatMap { classPath =>
-          classPath.split(java.io.File.pathSeparator).find(_.endsWith(java.io.File.separator + "rt.jar"))
-        }
-        .map { jarPath =>
-          Map(
-            file(jarPath) -> url("https://docs.oracle.com/javase/8/docs/api")
-          )
-        }
-        .getOrElse {
-          streams.value.log.warn("Failed to add bootstrap class path of Java to apiMappings")
-          Map.empty[File, URL]
-        }
-    },
     assembly / mainClass := None,
     assembly / assemblyOption ~= {
       _.withIncludeScala(false)

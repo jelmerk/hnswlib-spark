@@ -3,6 +3,7 @@ package com.github.jelmerk.spark.linalg.functions
 import math.{abs, pow, sqrt}
 import org.apache.spark.ml.linalg.SparseVector
 
+/** Distance functions for sparse Spark ML vectors. */
 object SparseVectorDistanceFunctions {
 
   /** Calculates the cosine distance.

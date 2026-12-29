@@ -4,7 +4,9 @@ import com.github.jelmerk.hnswlib.core.quantization.ScalarQuantizedDistances
 import com.github.jelmerk.hnswlib.jdk17.Jdk17ScalarQuantizedDistances
 import com.github.jelmerk.spark.quantization.Sq8Vector
 
-/** Distance functions for [[Sq8Vector]] codes. Both codes must come from the same quantizer model. */
+/** Distance functions for [[com.github.jelmerk.spark.quantization.Sq8Vector Sq8Vector]] codes. Both codes must come
+  * from the same quantizer model.
+  */
 object Sq8VectorDistanceFunctions {
 
   /** Approximates the euclidean distance between the vectors the codes were made from. */

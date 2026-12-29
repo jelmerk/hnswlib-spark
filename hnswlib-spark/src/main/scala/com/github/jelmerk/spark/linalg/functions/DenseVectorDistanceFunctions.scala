@@ -3,6 +3,7 @@ package com.github.jelmerk.spark.linalg.functions
 import com.github.jelmerk.hnswlib.scala._
 import org.apache.spark.ml.linalg.DenseVector
 
+/** Distance functions for dense Spark ML vectors. */
 object DenseVectorDistanceFunctions {
 
   /** Calculates the cosine distance.

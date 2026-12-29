@@ -20,7 +20,19 @@ class Normalizer(
     HnswLibMLReadable["Normalizer"],
 ):
     """
-    Normalizes vectors to unit norm
+    Scales vectors to unit length (L2 norm). The output column has the type of the input column, which can be a Spark
+    ML vector, a float array or a double array. Zero vectors are left unchanged.
+
+    Searching normalized vectors by ``inner-product`` finds the same nearest items as ``cosine``, and can be faster.
+    Normalize the queries with the same transformer as the items.
+
+    See `Cosine distance and inner product
+    <https://www.hnswlib-spark.org/docs/user_guide/indexing_and_querying.html#cosine-distance-and-inner-product>`_.
+
+    Examples
+    --------
+    >>> normalizer = Normalizer(inputCol="features", outputCol="normalizedFeatures")
+    >>> normalizer.transform(items)
     """
 
     _java_class = "com.github.jelmerk.spark.linalg.Normalizer"

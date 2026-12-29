@@ -28,7 +28,17 @@ __all__ = [
 
 
 class KnnModel(JavaModel):
+    """
+    Base class for nearest neighbor search models.
+    """
+
     def partitionSummaries(self) -> DataFrame:
+        """
+        Returns a DataFrame with a row for each partition: the number of items in it (``size``), the approximate heap
+        memory its index uses in bytes (``ramBytesUsed``), the number of searches its replicas answered since the model
+        was created (``numSearches``), the time they spent on them in milliseconds (``searchMillis``), and the hosts
+        serving its replicas.
+        """
         assert self._java_obj is not None
         return self._call_java("partitionSummaries")
 
@@ -40,6 +50,9 @@ class KnnModel(JavaModel):
         self._java_obj.close()
 
     def isClosed(self) -> bool:
+        """
+        Whether :py:meth:`close` was called on this model or one of its copies.
+        """
         assert self._java_obj is not None
         return self._java_obj.isClosed()
 
@@ -60,14 +73,15 @@ class _KnnModelParams(HasFeaturesCol, HasPredictionCol):
     queryPartitionsCol: Param[str] = Param(
         Params._dummy(),
         "queryPartitionsCol",
-        "the column name for the query partitions",
+        "column name for the partitions to search for each query, an array of integers. When unset, every query "
+        + "searches every partition",
         typeConverter=TypeConverters.toString,
     )
 
     k: Param[int] = Param(
         Params._dummy(),
         "k",
-        "number of neighbors to find",
+        "number of nearest neighbors to return (> 0)",
         typeConverter=TypeConverters.toInt,
     )
 
@@ -98,42 +112,46 @@ class _KnnParams(_KnnModelParams):
     numThreads: Param[int] = Param(
         Params._dummy(),
         "numThreads",
-        "number of threads to use",
+        "number of cores each partition is built and searched with (> 0). Cannot exceed the number of cores of an "
+        + "executor, and is best set to it",
         typeConverter=TypeConverters.toInt,
     )
 
     numReplicas: Param[int] = Param(
         Params._dummy(),
         "numReplicas",
-        "number of index replicas to create when querying",
+        "number of additional copies of each partition (>= 0). More replicas search more queries at the same time, "
+        + "but every replica takes the memory and the numThreads cores of its partition",
         typeConverter=TypeConverters.toInt,
     )
 
     identifierCol: Param[str] = Param(
         Params._dummy(),
         "identifierCol",
-        "the column name for the row identifier",
+        "column name for the identifier of an item, a long, int or string",
         typeConverter=TypeConverters.toString,
     )
 
     partitionCol: Param[str] = Param(
         Params._dummy(),
         "partitionCol",
-        "the column name for the partition",
+        "column name for the partition of each item, an integer between 0 and numPartitions - 1. When unset, items "
+        + "are spread over the partitions by their identifier",
         typeConverter=TypeConverters.toString,
     )
 
     initialModelPath: Param[str] = Param(
         Params._dummy(),
         "initialModelPath",
-        "path to the initial model",
+        "path of a saved model to add the items to. All the items of the saved model are included in the fitted "
+        + "model",
         typeConverter=TypeConverters.toString,
     )
 
     numPartitions: Param[int] = Param(
         Params._dummy(),
         "numPartitions",
-        "number of partitions",
+        "number of partitions the index is split into (> 0)",
         typeConverter=TypeConverters.toInt,
     )
 
@@ -197,7 +215,7 @@ class _KnnParams(_KnnModelParams):
 @inherit_doc
 class _HnswModelParams(_KnnModelParams):
     """
-    Params for :py:class:`Hnsw` and :py:class:`HnswModel`.
+    Params for :py:class:`HnswSimilarity` and :py:class:`HnswSimilarityModel`.
     """
 
 
@@ -205,27 +223,31 @@ class _HnswModelParams(_KnnModelParams):
 @inherit_doc
 class _HnswParams(_HnswModelParams, _KnnParams):
     """
-    Params for :py:class:`Hnsw`.
+    Params for :py:class:`HnswSimilarity`.
     """
 
     ef: Param[int] = Param(
         Params._dummy(),
         "ef",
-        "size of the dynamic list for the nearest neighbors (used during the search)",
+        "length of the list of nearest items while searching (> 0). Higher values find more of the true nearest "
+        + "neighbors, but search slower",
         typeConverter=TypeConverters.toInt,
     )
 
     m: Param[int] = Param(
         Params._dummy(),
         "m",
-        "number of bi-directional links created for every new element during construction",
+        "maximum number of links of an item, 2 * m in the bottom layer (> 0). Higher values find more of the true "
+        + "nearest neighbors, but use more memory and take longer to build. Cannot be changed when adding items to an "
+        + "initial model",
         typeConverter=TypeConverters.toInt,
     )
 
     efConstruction: Param[int] = Param(
         Params._dummy(),
         "efConstruction",
-        "has the same meaning as ef, but controls the index time / index precision",
+        "length of the list of nearest items while building (> 0). Higher values build a better graph, but take "
+        + "longer to build. Cannot be changed when adding items to an initial model",
         typeConverter=TypeConverters.toInt,
     )
 
@@ -260,7 +282,13 @@ class BruteForceSimilarityModel(
     HnswLibMLReadable["BruteForceSimilarityModel"],
 ):
     """
-    Model fitted by BruteForce.
+    Model fitted by :py:class:`BruteForceSimilarity`. Its ``transform`` adds a column, set with
+    :py:attr:`predictionCol`, holding the :py:attr:`k` nearest items of each query as an array of structs with a
+    ``neighbor`` and a ``distance`` field, nearest first.
+
+    The partitions of the index are served by long running Spark tasks that each occupy :py:attr:`numThreads` cores
+    until the model is closed. Call :py:meth:`close`, or use the model as a context manager, when it is no longer
+    needed.
     """
 
     _java_class = "com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarityModel"
@@ -299,7 +327,27 @@ class BruteForceSimilarity(
     HnswLibMLReadable["BruteForceSimilarity"],
 ):
     """
-    Exact nearest neighbour search.
+    Exact nearest neighbor search, which compares each query with every item. Searching is slow, so it is rarely
+    suitable for production use, but it finds the true nearest neighbors, which makes it useful for measuring the
+    accuracy of an approximate index such as :py:class:`HnswSimilarity`.
+
+    Fitting splits the items over :py:attr:`numPartitions` partitions and builds an index for each of them. The items
+    need an identifier column, set with :py:attr:`identifierCol`, and a vector column, set with :py:attr:`featuresCol`.
+    The vectors can be Spark ML vectors, float arrays, double arrays or quantized vectors.
+
+    See `Evaluating accuracy <https://www.hnswlib-spark.org/docs/user_guide/evaluating_accuracy.html>`_.
+
+    Examples
+    --------
+    >>> similarity = BruteForceSimilarity(
+    ...     identifierCol="id",
+    ...     featuresCol="features",
+    ...     numPartitions=2,
+    ...     numThreads=2,
+    ...     k=10,
+    ... )
+    >>> with similarity.fit(items) as model:
+    ...     model.transform(queries).show()
     """
 
     _input_kwargs: Dict[str, Any]
@@ -425,7 +473,13 @@ class HnswSimilarityModel(
     HnswLibMLReadable["HnswSimilarityModel"],
 ):
     """
-    Model fitted by Hnsw.
+    Model fitted by :py:class:`HnswSimilarity`. Its ``transform`` adds a column, set with :py:attr:`predictionCol`,
+    holding the :py:attr:`k` nearest items of each query as an array of structs with a ``neighbor`` and a ``distance``
+    field, nearest first.
+
+    The partitions of the index are served by long running Spark tasks that each occupy :py:attr:`numThreads` cores
+    until the model is closed. Call :py:meth:`close`, or use the model as a context manager, when it is no longer
+    needed.
     """
 
     _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel"
@@ -464,7 +518,30 @@ class HnswSimilarity(
     HnswLibMLReadable["HnswSimilarity"],
 ):
     """
-    Approximate nearest neighbour search.
+    Approximate nearest neighbor search with the Hierarchical Navigable Small World (HNSW) algorithm, proposed by Malkov
+    and Yashunin in `Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World
+    graphs <https://arxiv.org/abs/1603.09320>`_.
+
+    Fitting splits the items over :py:attr:`numPartitions` partitions and builds an hnsw index for each of them. The
+    items need an identifier column, set with :py:attr:`identifierCol`, and a vector column, set with
+    :py:attr:`featuresCol`. The vectors can be Spark ML vectors, float arrays, double arrays or quantized vectors.
+    :py:attr:`m`, :py:attr:`efConstruction` and :py:attr:`ef` trade the accuracy of the search for memory, build time
+    and query time.
+
+    See `Indexing and querying <https://www.hnswlib-spark.org/docs/user_guide/indexing_and_querying.html>`_ and
+    `Tuning <https://www.hnswlib-spark.org/docs/user_guide/tuning.html>`_.
+
+    Examples
+    --------
+    >>> similarity = HnswSimilarity(
+    ...     identifierCol="id",
+    ...     featuresCol="features",
+    ...     numPartitions=2,
+    ...     numThreads=2,
+    ...     k=10,
+    ... )
+    >>> with similarity.fit(items) as model:
+    ...     model.transform(queries).show()
     """
 
     _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarity"

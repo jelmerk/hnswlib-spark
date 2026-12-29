@@ -57,6 +57,23 @@ private[quantization] trait ScalarQuantizerParams extends Params with HasInputCo
   * `BruteForceSimilarity` index and search with the `euclidean` and `inner-product` distance functions. Queries must be
   * transformed by the same model as the items.
   *
+  * {{{
+  * val pipeline = new Pipeline().setStages(
+  *   Array(
+  *     new Normalizer().setInputCol("features").setOutputCol("normalized"),
+  *     new ScalarQuantizer().setInputCol("normalized").setOutputCol("quantized"),
+  *     new HnswSimilarity()
+  *       .setIdentifierCol("id")
+  *       .setFeaturesCol("quantized")
+  *       .setDistanceFunction("inner-product")
+  *       .setNumPartitions(2)
+  *       .setNumThreads(2)
+  *   )
+  * )
+  * }}}
+  *
+  * @see
+  *   [[https://www.hnswlib-spark.org/docs/user_guide/reducing_memory.html#quantizing-vectors Quantizing vectors]]
   * @param uid
   *   identifier
   */

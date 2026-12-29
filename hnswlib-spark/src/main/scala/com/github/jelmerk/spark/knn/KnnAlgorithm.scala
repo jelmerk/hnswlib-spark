@@ -223,7 +223,8 @@ private[knn] trait ModelCreator[TModel <: KnnModelBase[TModel]] {
 @SuppressWarnings(Array("CollectionIndexOnNonIndexedSeq"))
 private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPredictionCol {
 
-  /** Param for the column name for the query partitions.
+  /** Param for the column name for the partitions to search for each query, an array of integers. When unset, every
+    * query searches every partition.
     *
     * @group param
     */
@@ -232,7 +233,7 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
   /** @group getParam */
   final def getQueryPartitionsCol: String = $(queryPartitionsCol)
 
-  /** Param for number of neighbors to find (> 0). Default: 5
+  /** Param for the number of nearest neighbors to return (> 0). Default: 5
     *
     * @group param
     */
@@ -247,7 +248,8 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
     featuresCol   -> "features"
   )
 
-  /** Validates the input schema and appends a prediction column to it.
+  /** Validates the input schema and appends a prediction column to it. Throws an `IllegalArgumentException` if the
+    * prediction column already exists in the input schema.
     *
     * @param schema
     *   The input schema of the dataset.
@@ -255,8 +257,6 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
     *   The type of the identifier column
     * @return
     *   The transformed schema with an added column for predictions.
-    * @throws java.lang.IllegalArgumentException
-    *   If the output column (prediction column) already exists in the input schema.
     */
   protected def validateAndTransformSchema(schema: StructType, identifierDataType: DataType): StructType = {
 
@@ -283,7 +283,7 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
 /** Params for knn algorithms. */
 private[knn] trait KnnAlgorithmParams extends KnnModelParams {
 
-  /** Param for the column name for the row identifier. Default: "id"
+  /** Param for the column name for the identifier of an item, a long, int or string. Default: "id"
     *
     * @group param
     */
@@ -292,7 +292,7 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
   /** @group getParam */
   final def getIdentifierCol: String = $(identifierCol)
 
-  /** Number of partitions
+  /** Param for the number of partitions the index is split into (> 0). Must be set.
     *
     * @group param
     */
@@ -301,8 +301,8 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
   /** @group getParam */
   final def getNumPartitions: Int = $(numPartitions)
 
-  /** Param that specifies the number of index replicas to create when querying the index. More replicas means you can
-    * execute more queries in parallel at the expense of increased resource usage. Default: 0
+  /** Param for the number of additional copies of each partition (>= 0). More replicas search more queries at the same
+    * time, but every replica takes the memory and the `numThreads` cores of its partition. Default: 0
     *
     * @group param
     */
@@ -312,7 +312,8 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
   /** @group getParam */
   final def getNumReplicas: Int = $(numReplicas)
 
-  /** Param that specifies the number of threads to use.
+  /** Param for the number of cores each partition is built and searched with (> 0). Cannot exceed the number of cores
+    * of an executor, and is best set to it. Must be set.
     *
     * @group param
     */
@@ -322,7 +323,7 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
   final def getNumThreads: Int = $(numThreads)
 
   /** Param for the distance function to use. One of "bray-curtis", "canberra", "cosine", "correlation", "euclidean",
-    * "inner-product", "manhattan" or the fully qualified classname of a distance function Default: "cosine"
+    * "inner-product", "manhattan" or the fully qualified classname of a distance function. Default: "cosine"
     *
     * @group param
     */
@@ -331,7 +332,8 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
   /** @group getParam */
   final def getDistanceFunction: String = $(distanceFunction)
 
-  /** Param for the partition identifier
+  /** Param for the column name for the partition of each item, an integer between 0 and `numPartitions` - 1. When
+    * unset, items are spread over the partitions by their identifier.
     *
     * @group param
     */
@@ -340,7 +342,8 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
   /** @group getParam */
   final def getPartitionCol: String = $(partitionCol)
 
-  /** Param to the initial model. All the vectors from the initial model will be included in the final output model.
+  /** Param for the path of a saved model to add the items to. All the items of the saved model are included in the
+    * fitted model.
     *
     * @group param
     */
@@ -612,8 +615,13 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   /** @group setParam */
   def setK(value: Int): this.type = set(k, value)
 
+  /** Whether [[close]] was called on this model or one of its copies. */
   def isClosed: Boolean = servingJob.isClosed
 
+  /** Returns a DataFrame with a row for each partition: the number of items in it (`size`), the approximate heap memory
+    * its index uses in bytes (`ramBytesUsed`), the number of searches its replicas answered since the model was created
+    * (`numSearches`), the time they spent on them in milliseconds (`searchMillis`), and the hosts serving its replicas.
+    */
   def partitionSummaries(): DataFrame
 
   private[knn] def assertServing(): Unit = {

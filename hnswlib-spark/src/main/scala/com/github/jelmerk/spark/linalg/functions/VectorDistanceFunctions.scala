@@ -2,6 +2,7 @@ package com.github.jelmerk.spark.linalg.functions
 
 import org.apache.spark.ml.linalg.{DenseVector, SparseVector, Vector}
 
+/** Distance functions for Spark ML vectors, which can be dense or sparse. */
 object VectorDistanceFunctions {
 
   /** Calculates the cosine distance.

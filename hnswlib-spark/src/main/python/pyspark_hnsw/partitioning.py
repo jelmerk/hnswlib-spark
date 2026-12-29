@@ -32,56 +32,60 @@ class _BalancedPartitionerModelParams(HasFeaturesCol):
     distanceFunction: Param[str] = Param(
         Params._dummy(),
         "distanceFunction",
-        "distance function, one of euclidean, cosine or inner-product",
+        "distance function the index uses, one of euclidean, cosine or inner-product. inner-product assumes vectors "
+        + "of unit length",
         typeConverter=TypeConverters.toString,
     )
 
     partitionCol: Param[str] = Param(
         Params._dummy(),
         "partitionCol",
-        "column name for the partition of an item",
+        "column name the partition of an item is written to",
         typeConverter=TypeConverters.toString,
     )
 
     queryPartitionsCol: Param[str] = Param(
         Params._dummy(),
         "queryPartitionsCol",
-        "column name for the partitions to search for a query",
+        "column name the partitions to search for a query are written to",
         typeConverter=TypeConverters.toString,
     )
 
     probeStrategy: Param[str] = Param(
         Params._dummy(),
         "probeStrategy",
-        "how the partitions to search are selected, one of fixed or adaptive",
+        "how the partitions to search are selected, one of fixed or adaptive. fixed selects the numProbe nearest "
+        + "partitions. adaptive selects every partition whose nearest cluster is within (1 + probeEpsilon) times the "
+        + "distance to the nearest cluster, at least minProbe and at most maxProbe",
         typeConverter=TypeConverters.toString,
     )
 
     numProbe: Param[int] = Param(
         Params._dummy(),
         "numProbe",
-        "number of partitions to search",
+        "number of partitions to search with the fixed strategy (> 0)",
         typeConverter=TypeConverters.toInt,
     )
 
     minProbe: Param[int] = Param(
         Params._dummy(),
         "minProbe",
-        "minimum number of partitions to search",
+        "minimum number of partitions to search with the adaptive strategy",
         typeConverter=TypeConverters.toInt,
     )
 
     maxProbe: Param[int] = Param(
         Params._dummy(),
         "maxProbe",
-        "maximum number of partitions to search",
+        "maximum number of partitions to search with the adaptive strategy",
         typeConverter=TypeConverters.toInt,
     )
 
     probeEpsilon: Param[float] = Param(
         Params._dummy(),
         "probeEpsilon",
-        "relative distance within which additional partitions are searched",
+        "relative distance within which the adaptive strategy searches additional partitions. A query that lies "
+        + "exactly on a cluster centroid searches only minProbe partitions",
         typeConverter=TypeConverters.toFloat,
     )
 
@@ -159,21 +163,22 @@ class _BalancedPartitionerParams(
     numPartitions: Param[int] = Param(
         Params._dummy(),
         "numPartitions",
-        "number of partitions",
+        "number of partitions (> 0). Must match the number of partitions of the index",
         typeConverter=TypeConverters.toInt,
     )
 
     numFineClusters: Param[int] = Param(
         Params._dummy(),
         "numFineClusters",
-        "number of fine clusters",
+        "number of fine clusters the partitions are built from. Defaults to 64 times numPartitions",
         typeConverter=TypeConverters.toInt,
     )
 
     sampleFraction: Param[float] = Param(
         Params._dummy(),
         "sampleFraction",
-        "fraction of items sampled to compute the fine clusters",
+        "fraction of items sampled to compute the fine clusters. Defaults to enough items for about 100 per "
+        + "cluster, and at least 100000",
         typeConverter=TypeConverters.toFloat,
     )
 
@@ -187,28 +192,31 @@ class _BalancedPartitionerParams(
     splitFactor: Param[int] = Param(
         Params._dummy(),
         "splitFactor",
-        "split factor",
+        "split factor. Fine clusters larger than the number of items divided by splitFactor times numPartitions "
+        + "are split",
         typeConverter=TypeConverters.toInt,
     )
 
     maxRefinementPasses: Param[int] = Param(
         Params._dummy(),
         "maxRefinementPasses",
-        "maximum number of refinement passes, 0 disables refinement",
+        "maximum number of passes that refine the partitions after packing, 0 disables refinement",
         typeConverter=TypeConverters.toInt,
     )
 
     twoLevelThreshold: Param[int] = Param(
         Params._dummy(),
         "twoLevelThreshold",
-        "number of fine clusters above which they are computed in two levels",
+        "number of fine clusters above which they are computed in two levels: a coarse clustering into about the "
+        + "square root of the number of fine clusters, then a clustering within each coarse cluster",
         typeConverter=TypeConverters.toInt,
     )
 
     centroidIndexThreshold: Param[int] = Param(
         Params._dummy(),
         "centroidIndexThreshold",
-        "number of fine clusters above which nearest clusters are found with an HNSW index",
+        "number of fine clusters above which nearest clusters are found with an HNSW index over the cluster "
+        + "centroids. Above it, fitting with the same seed can assign items to different partitions on each run",
         typeConverter=TypeConverters.toInt,
     )
 
@@ -282,8 +290,13 @@ class BalancedPartitionerModel(
     HnswLibMLReadable["BalancedPartitionerModel"],
 ):
     """
-    Model fitted by :py:class:`BalancedPartitioner`. Its transform method adds the partitions to search to each row,
-    nearest first, and the nearest of them, which is the partition of the row when it is an item.
+    Model fitted by :py:class:`BalancedPartitioner`. Its ``transform`` adds a column, set with
+    :py:attr:`queryPartitionsCol`, with the partitions to search for each row, nearest first, and a column, set with
+    :py:attr:`partitionCol`, with the nearest of them, which is the partition of the row when it is an item.
+
+    The model broadcasts an index of the centroids of its clusters. Call :py:meth:`close`, use the model as a context
+    manager, or close the pipeline model with :py:func:`~pyspark_hnsw.util.closing_stages`, when it is no longer
+    needed.
     """
 
     _java_class = "com.github.jelmerk.spark.partitioning.BalancedPartitionerModel"
@@ -378,6 +391,38 @@ class BalancedPartitioner(
     """
     Assigns items to balanced partitions so that items close to each other end up in the same partition, and selects
     the partitions to search for a query.
+
+    Items are clustered into many fine clusters with k-means on a sample. Clusters that are too large are split. The
+    clusters are then packed into partitions of ``(1 - balanceTolerance)`` to ``(1 + balanceTolerance)`` times the
+    average size, keeping clusters whose items lie on the boundary between them in the same partition.
+
+    Put the partitioner before the index in a pipeline, and set ``partitionCol`` and ``queryPartitionsCol`` on the
+    index.
+
+    See `Partitioning by similarity <https://www.hnswlib-spark.org/docs/user_guide/partitioning.html>`_.
+
+    Examples
+    --------
+    >>> pipeline = Pipeline(
+    ...     stages=[
+    ...         BalancedPartitioner(
+    ...             featuresCol="features",
+    ...             distanceFunction="cosine",
+    ...             numPartitions=2,
+    ...         ),
+    ...         HnswSimilarity(
+    ...             identifierCol="id",
+    ...             featuresCol="features",
+    ...             distanceFunction="cosine",
+    ...             partitionCol="partition",
+    ...             queryPartitionsCol="partitions",
+    ...             numPartitions=2,
+    ...             numThreads=2,
+    ...         ),
+    ...     ]
+    ... )
+    >>> with closing_stages(pipeline.fit(items)) as model:
+    ...     model.transform(queries).show()
     """
 
     _java_class = "com.github.jelmerk.spark.partitioning.BalancedPartitioner"

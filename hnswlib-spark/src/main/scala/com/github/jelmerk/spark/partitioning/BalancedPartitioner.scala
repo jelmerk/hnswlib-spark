@@ -327,6 +327,29 @@ object BalancedPartitioner extends DefaultParamsReadable[BalancedPartitioner]
   * clusters are then packed into partitions of `(1 - balanceTolerance)` to `(1 + balanceTolerance)` times the average
   * size, keeping clusters whose items lie on the boundary between them in the same partition.
   *
+  * Put the partitioner before the index in a pipeline, and set `partitionCol` and `queryPartitionsCol` on the index.
+  *
+  * {{{
+  * val pipeline = new Pipeline().setStages(
+  *   Array(
+  *     new BalancedPartitioner()
+  *       .setFeaturesCol("features")
+  *       .setDistanceFunction("cosine")
+  *       .setNumPartitions(2),
+  *     new HnswSimilarity()
+  *       .setIdentifierCol("id")
+  *       .setFeaturesCol("features")
+  *       .setDistanceFunction("cosine")
+  *       .setPartitionCol("partition")
+  *       .setQueryPartitionsCol("partitions")
+  *       .setNumPartitions(2)
+  *       .setNumThreads(2)
+  *   )
+  * )
+  * }}}
+  *
+  * @see
+  *   [[https://www.hnswlib-spark.org/docs/user_guide/partitioning.html Partitioning by similarity]]
   * @param uid
   *   identifier
   */
@@ -632,7 +655,12 @@ class BalancedPartitioner(override val uid: String)
   }
 }
 
-/** Model produced by [[BalancedPartitioner]].
+/** Model fitted by [[BalancedPartitioner]]. Its `transform` adds a column, set with `queryPartitionsCol`, with the
+  * partitions to search for each row, nearest first, and a column, set with `partitionCol`, with the nearest of them,
+  * which is the partition of the row when it is an item.
+  *
+  * The model broadcasts an index of the centroids of its clusters. Call `close`, or close the pipeline model with
+  * [[com.github.jelmerk.spark.util.PipelineModels.closeable PipelineModels.closeable]], when it is no longer needed.
   *
   * @param uid
   *   identifier

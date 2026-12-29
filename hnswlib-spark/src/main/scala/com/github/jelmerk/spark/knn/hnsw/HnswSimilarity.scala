@@ -69,7 +69,8 @@ private[hnsw] trait HnswModelCreator extends ModelCreator[HnswSimilarityModel] {
 
 private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
 
-  /** Size of the dynamic list for the nearest neighbors (used during the search). Default: 200
+  /** Param for the length of the list of nearest items while searching (> 0). Higher values find more of the true
+    * nearest neighbors, but search slower. Default: 200
     *
     * @group param
     */
@@ -83,9 +84,9 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
   /** @group getParam */
   final def getEf: Int = $(ef)
 
-  /** The number of bi-directional links created for every new element during construction.
-    *
-    * Default: 16
+  /** Param for the maximum number of links of an item, `2 * m` in the bottom layer (> 0). Higher values find more of
+    * the true nearest neighbors, but use more memory and take longer to build. Cannot be changed when adding items to
+    * an initial model. Default: 16
     *
     * @group param
     */
@@ -99,7 +100,8 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
   /** @group getParam */
   final def getM: Int = $(m)
 
-  /** Has the same meaning as ef, but controls the index time / index precision. Default: 200
+  /** Param for the length of the list of nearest items while building (> 0). Higher values build a better graph, but
+    * take longer to build. Cannot be changed when adding items to an initial model. Default: 200
     *
     * @group param
     */
@@ -131,7 +133,12 @@ object HnswSimilarityModel extends MLReadable[HnswSimilarityModel] {
 
 }
 
-/** Model produced by `HnswSimilarity`. */
+/** Model fitted by [[HnswSimilarity]]. Its `transform` adds a column, set with `predictionCol`, holding the `k` nearest
+  * items of each query as an array of structs with a `neighbor` and a `distance` field, nearest first.
+  *
+  * The partitions of the index are served by long running Spark tasks that each occupy `numThreads` cores until the
+  * model is closed. Call `close` when the model is no longer needed.
+  */
 abstract class HnswSimilarityModel extends KnnModelBase[HnswSimilarityModel] with HnswModelParams with MLWritable
 
 private[knn] class HnswSimilarityModelImpl[
@@ -178,8 +185,32 @@ private[knn] class HnswSimilarityModelImpl[
 
 object HnswSimilarity extends DefaultParamsReadable[HnswSimilarity]
 
-/** Nearest neighbor search using the approximative hnsw algorithm.
+/** Approximate nearest neighbor search with the Hierarchical Navigable Small World (HNSW) algorithm, proposed by Malkov
+  * and Yashunin in
+  * [[https://arxiv.org/abs/1603.09320 Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs]].
   *
+  * Fitting splits the items over `numPartitions` partitions and builds an hnsw index for each of them. The items need
+  * an identifier column, set with `identifierCol`, and a vector column, set with `featuresCol`. The vectors can be
+  * Spark ML vectors, float arrays, double arrays or quantized vectors. `m`, `efConstruction` and `ef` trade the
+  * accuracy of the search for memory, build time and query time.
+  *
+  * {{{
+  * val similarity = new HnswSimilarity()
+  *   .setIdentifierCol("id")
+  *   .setFeaturesCol("features")
+  *   .setNumPartitions(2)
+  *   .setNumThreads(2)
+  *   .setK(10)
+  *
+  * val model = similarity.fit(items)
+  * try model.transform(queries).show()
+  * finally model.close()
+  * }}}
+  *
+  * @see
+  *   [[https://www.hnswlib-spark.org/docs/user_guide/indexing_and_querying.html Indexing and querying]]
+  * @see
+  *   [[https://www.hnswlib-spark.org/docs/user_guide/tuning.html Tuning]]
   * @param uid
   *   identifier
   */

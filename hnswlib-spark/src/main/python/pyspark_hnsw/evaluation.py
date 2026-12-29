@@ -17,7 +17,21 @@ class KnnSimilarityEvaluator(
     JavaEvaluator, JavaMLWritable, HnswLibMLReadable["KnnSimilarityEvaluator"]
 ):
     """
-    Evaluate the performance of a knn model.
+    Measures the recall of an approximate nearest neighbor search: the fraction of the exact nearest neighbors that the
+    approximate search found. Both columns hold the output of a knn model, an array of structs with a ``neighbor`` and
+    a ``distance`` field, typically from :py:class:`~pyspark_hnsw.knn.HnswSimilarityModel` and
+    :py:class:`~pyspark_hnsw.knn.BruteForceSimilarityModel`. ``evaluate`` returns 1 when there are no exact neighbors.
+    Computing the exact neighbors is slow, so evaluate a small sample of queries.
+
+    See `Measuring recall <https://www.hnswlib-spark.org/docs/user_guide/evaluating_accuracy.html#measuring-recall>`_.
+
+    Examples
+    --------
+    >>> evaluator = KnnSimilarityEvaluator(
+    ...     approximateNeighborsCol="approximate",
+    ...     exactNeighborsCol="exact",
+    ... )
+    >>> recall = evaluator.evaluate(model.transform(queries))
     """
 
     _java_class = "com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator"
@@ -25,14 +39,14 @@ class KnnSimilarityEvaluator(
     approximateNeighborsCol: Param[str] = Param(
         Params._dummy(),
         "approximateNeighborsCol",
-        "prediction column for the approximate results",
+        "column name for the approximate neighbors",
         typeConverter=TypeConverters.toString,
     )
 
     exactNeighborsCol: Param[str] = Param(
         Params._dummy(),
         "exactNeighborsCol",
-        "prediction column for the exact results",
+        "column name for the exact neighbors",
         typeConverter=TypeConverters.toString,
     )
 

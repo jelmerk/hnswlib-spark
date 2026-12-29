@@ -26,7 +26,20 @@ class VectorConverter(
     HnswLibMLReadable["VectorConverter"],
 ):
     """
-    Converts the input vector to a vector of another type.
+    Converts vectors between Spark ML vectors, float arrays and double arrays. Float arrays take half the memory of
+    double arrays, and are the only type that can be compared with the JDK vector API. Converting a sparse vector to an
+    array makes it dense.
+
+    See `Storing floats <https://www.hnswlib-spark.org/docs/user_guide/reducing_memory.html#storing-floats>`_.
+
+    Examples
+    --------
+    >>> converter = VectorConverter(
+    ...     inputCol="featuresAsMlLibVector",
+    ...     outputCol="features",
+    ...     outputType="array<float>",
+    ... )
+    >>> converter.transform(items)
     """
 
     _java_class = "com.github.jelmerk.spark.conversion.VectorConverter"
@@ -34,7 +47,7 @@ class VectorConverter(
     outputType: Param[str] = Param(
         Params._dummy(),
         "outputType",
-        "type of vector to produce. one of array<float>, array<double>, vector",
+        "type of vector to produce, one of array<float>, array<double> or vector",
         typeConverter=TypeConverters.toString,
     )
 
