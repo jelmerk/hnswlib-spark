@@ -1,3 +1,4 @@
+import com.typesafe.tools.mima.core.Problem
 import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
@@ -120,7 +121,7 @@ lazy val noPublishSettings =
 
 lazy val root = (project in file("."))
   .aggregate(uberJar, cosmetic)
-  .settings(noPublishSettings)
+  .settings(noPublishSettings, mimaFailOnNoPrevious := false)
 
 lazy val uberJar = (project in file("hnswlib-spark"))
   .settings(
@@ -150,6 +151,12 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       "-doc-source-url",
       s"https://github.com/jelmerk/hnswlib-spark/tree/v${version.value}€{FILE_PATH}.scala"
     ),
+    mimaPreviousArtifacts := previousStableVersion.value
+      .map(v => organization.value %% s"hnswlib-spark_${sparkVersion.value.split('.').take(2).mkString("_")}" % v)
+      .toSet,
+    mimaBinaryIssueFilters += { (problem: Problem) =>
+      problem.matchName.exists(_.startsWith("com.github.jelmerk.spark."))
+    },
     assembly / mainClass := None,
     assembly / assemblyOption ~= {
       _.withIncludeScala(false)
@@ -266,5 +273,6 @@ lazy val cosmetic = project
     Compile / packageDoc := (uberJar / Compile / packageDoc).value,
     Compile / packageSrc := (uberJar / Compile / packageSrc).value,
     autoScalaLibrary     := false,
+    mimaFailOnNoPrevious := false,
     publishSettings
   )

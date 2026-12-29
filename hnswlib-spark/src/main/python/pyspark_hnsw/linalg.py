@@ -33,6 +33,8 @@ class Normalizer(
     --------
     >>> normalizer = Normalizer(inputCol="features", outputCol="normalizedFeatures")
     >>> normalizer.transform(items)
+
+    .. versionadded:: 2.0.0
     """
 
     _java_class = "com.github.jelmerk.spark.linalg.Normalizer"
@@ -50,12 +52,16 @@ class Normalizer(
     def setInputCol(self, value: str) -> "Normalizer":
         """
         Sets the value of :py:attr:`inputCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(inputCol=value)
 
     def setOutputCol(self, value: str) -> "Normalizer":
         """
         Sets the value of :py:attr:`outputCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(outputCol=value)
 
@@ -64,6 +70,8 @@ class Normalizer(
         """
         setParams(self, inputCol=None, outputCol=None)
         Sets params for this Normalizer.
+
+        .. versionadded:: 2.0.0
         """
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))

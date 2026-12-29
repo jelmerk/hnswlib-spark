@@ -105,48 +105,64 @@ class _BalancedPartitionerModelParams(HasFeaturesCol):
     def getDistanceFunction(self) -> str:
         """
         Gets the value of distanceFunction or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.distanceFunction)
 
     def getPartitionCol(self) -> str:
         """
         Gets the value of partitionCol or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.partitionCol)
 
     def getQueryPartitionsCol(self) -> str:
         """
         Gets the value of queryPartitionsCol or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.queryPartitionsCol)
 
     def getProbeStrategy(self) -> str:
         """
         Gets the value of probeStrategy or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.probeStrategy)
 
     def getNumProbe(self) -> int:
         """
         Gets the value of numProbe or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.numProbe)
 
     def getMinProbe(self) -> int:
         """
         Gets the value of minProbe or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.minProbe)
 
     def getMaxProbe(self) -> int:
         """
         Gets the value of maxProbe or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.maxProbe)
 
     def getProbeEpsilon(self) -> float:
         """
         Gets the value of probeEpsilon or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.probeEpsilon)
 
@@ -236,48 +252,64 @@ class _BalancedPartitionerParams(
     def getNumPartitions(self) -> int:
         """
         Gets the value of numPartitions.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.numPartitions)
 
     def getNumFineClusters(self) -> int:
         """
         Gets the value of numFineClusters.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.numFineClusters)
 
     def getSampleFraction(self) -> float:
         """
         Gets the value of sampleFraction.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.sampleFraction)
 
     def getBalanceTolerance(self) -> float:
         """
         Gets the value of balanceTolerance or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.balanceTolerance)
 
     def getSplitFactor(self) -> int:
         """
         Gets the value of splitFactor or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.splitFactor)
 
     def getMaxRefinementPasses(self) -> int:
         """
         Gets the value of maxRefinementPasses or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.maxRefinementPasses)
 
     def getTwoLevelThreshold(self) -> int:
         """
         Gets the value of twoLevelThreshold or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.twoLevelThreshold)
 
     def getCentroidIndexThreshold(self) -> int:
         """
         Gets the value of centroidIndexThreshold or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.centroidIndexThreshold)
 
@@ -297,6 +329,8 @@ class BalancedPartitionerModel(
     The model broadcasts an index of the centroids of its clusters. Call :py:meth:`close`, use the model as a context
     manager, or close the pipeline model with :py:func:`~pyspark_hnsw.util.closing_stages`, when it is no longer
     needed.
+
+    .. versionadded:: 2.1.0
     """
 
     _java_class = "com.github.jelmerk.spark.partitioning.BalancedPartitionerModel"
@@ -305,6 +339,8 @@ class BalancedPartitionerModel(
     def numPartitions(self) -> int:
         """
         Number of partitions.
+
+        .. versionadded:: 2.1.0
         """
         assert self._java_obj is not None
         return self._call_java("numPartitions")
@@ -312,6 +348,8 @@ class BalancedPartitionerModel(
     def partitionSizes(self) -> DataFrame:
         """
         Returns the number of items and fine clusters in each partition, as counted when the partitioner was fitted.
+
+        .. versionadded:: 2.1.0
         """
         assert self._java_obj is not None
         self._transfer_params_to_java()
@@ -321,6 +359,8 @@ class BalancedPartitionerModel(
         """
         Releases the broadcast of the centroid index shared by this model and its copies. Using any of them afterwards
         broadcasts the index again.
+
+        .. versionadded:: 2.1.0
         """
         assert self._java_obj is not None
         self._java_obj.close()
@@ -334,48 +374,64 @@ class BalancedPartitionerModel(
     def setFeaturesCol(self, value: str) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`featuresCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(featuresCol=value)
 
     def setPartitionCol(self, value: str) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`partitionCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(partitionCol=value)
 
     def setQueryPartitionsCol(self, value: str) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`queryPartitionsCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(queryPartitionsCol=value)
 
     def setProbeStrategy(self, value: str) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`probeStrategy`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(probeStrategy=value)
 
     def setNumProbe(self, value: int) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`numProbe`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(numProbe=value)
 
     def setMinProbe(self, value: int) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`minProbe`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(minProbe=value)
 
     def setMaxProbe(self, value: int) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`maxProbe`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(maxProbe=value)
 
     def setProbeEpsilon(self, value: float) -> "BalancedPartitionerModel":
         """
         Sets the value of :py:attr:`probeEpsilon`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(probeEpsilon=value)
 
@@ -423,6 +479,8 @@ class BalancedPartitioner(
     ... )
     >>> with closing_stages(pipeline.fit(items)) as model:
     ...     model.transform(queries).show()
+
+    .. versionadded:: 2.1.0
     """
 
     _java_class = "com.github.jelmerk.spark.partitioning.BalancedPartitioner"
@@ -459,120 +517,160 @@ class BalancedPartitioner(
     def setFeaturesCol(self, value: str) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`featuresCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(featuresCol=value)
 
     def setDistanceFunction(self, value: str) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`distanceFunction`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(distanceFunction=value)
 
     def setNumPartitions(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`numPartitions`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(numPartitions=value)
 
     def setNumFineClusters(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`numFineClusters`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(numFineClusters=value)
 
     def setSampleFraction(self, value: float) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`sampleFraction`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(sampleFraction=value)
 
     def setBalanceTolerance(self, value: float) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`balanceTolerance`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(balanceTolerance=value)
 
     def setSplitFactor(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`splitFactor`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(splitFactor=value)
 
     def setMaxRefinementPasses(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`maxRefinementPasses`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(maxRefinementPasses=value)
 
     def setTwoLevelThreshold(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`twoLevelThreshold`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(twoLevelThreshold=value)
 
     def setCentroidIndexThreshold(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`centroidIndexThreshold`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(centroidIndexThreshold=value)
 
     def setPartitionCol(self, value: str) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`partitionCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(partitionCol=value)
 
     def setQueryPartitionsCol(self, value: str) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`queryPartitionsCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(queryPartitionsCol=value)
 
     def setProbeStrategy(self, value: str) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`probeStrategy`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(probeStrategy=value)
 
     def setNumProbe(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`numProbe`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(numProbe=value)
 
     def setMinProbe(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`minProbe`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(minProbe=value)
 
     def setMaxProbe(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`maxProbe`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(maxProbe=value)
 
     def setProbeEpsilon(self, value: float) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`probeEpsilon`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(probeEpsilon=value)
 
     def setSeed(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`seed`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(seed=value)
 
     def setMaxIter(self, value: int) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`maxIter`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(maxIter=value)
 
     def setTol(self, value: float) -> "BalancedPartitioner":
         """
         Sets the value of :py:attr:`tol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(tol=value)
 
@@ -602,6 +700,8 @@ class BalancedPartitioner(
     ) -> "BalancedPartitioner":
         """
         Sets params for this BalancedPartitioner.
+
+        .. versionadded:: 2.1.0
         """
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))

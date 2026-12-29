@@ -10,6 +10,7 @@ import com.github.jelmerk.hnswlib.scala.{DistanceFunction, Item, ObjectSerialize
 import com.github.jelmerk.hnswlib.scala.bruteforce.BruteForceIndex
 import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.registration.PartitionAndReplica
+import com.github.jelmerk.spark.annotation.Since
 import com.github.jelmerk.spark.knn._
 import org.apache.spark.ml.param._
 import org.apache.spark.ml.util.{DefaultParamsReadable, Identifiable, MLReadable, MLReader, MLWritable, MLWriter}
@@ -63,6 +64,7 @@ private[bruteforce] trait BruteForceModelCreator extends ModelCreator[BruteForce
 }
 
 /** Companion class for BruteForceSimilarityModel. */
+@Since("2.0.0")
 object BruteForceSimilarityModel extends MLReadable[BruteForceSimilarityModel] {
 
   private[knn] class BruteForceModelReader
@@ -79,6 +81,7 @@ object BruteForceSimilarityModel extends MLReadable[BruteForceSimilarityModel] {
   * The partitions of the index are served by long running Spark tasks that each occupy `numThreads` cores until the
   * model is closed. Call `close` when the model is no longer needed.
   */
+@Since("2.0.0")
 abstract class BruteForceSimilarityModel
     extends KnnModelBase[BruteForceSimilarityModel]
     with KnnModelParams
@@ -137,6 +140,7 @@ private[knn] class BruteForceSimilarityModelImpl[
 
 }
 
+@Since("2.0.0")
 object BruteForceSimilarity extends DefaultParamsReadable[BruteForceSimilarity]
 
 /** Exact nearest neighbor search, which compares each query with every item. Searching is slow, so it is rarely
@@ -165,11 +169,13 @@ object BruteForceSimilarity extends DefaultParamsReadable[BruteForceSimilarity]
   * @param uid
   *   identifier
   */
+@Since("2.0.0")
 class BruteForceSimilarity(override val uid: String)
     extends KnnAlgorithm[BruteForceSimilarityModel](uid)
     with BruteForceModelCreator
     with BruteForceIndexLoader {
 
+  @Since("2.0.0")
   def this() = this(Identifiable.randomUID("brute_force"))
 
   override protected def createIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](

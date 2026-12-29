@@ -40,6 +40,8 @@ class VectorConverter(
     ...     outputType="array<float>",
     ... )
     >>> converter.transform(items)
+
+    .. versionadded:: 2.0.0
     """
 
     _java_class = "com.github.jelmerk.spark.conversion.VectorConverter"
@@ -65,24 +67,32 @@ class VectorConverter(
     def setInputCol(self, value: str) -> "VectorConverter":
         """
         Sets the value of :py:attr:`inputCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(inputCol=value)
 
     def setOutputCol(self, value: str) -> "VectorConverter":
         """
         Sets the value of :py:attr:`outputCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(outputCol=value)
 
     def getOutputType(self) -> str:
         """
         Gets the value of outputType or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.outputType)
 
     def setOutputType(self, value: str) -> "VectorConverter":
         """
         Sets the value of :py:attr:`outputType`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(outputType=value)
 
@@ -93,6 +103,8 @@ class VectorConverter(
         """
         setParams(self, inputCol=None, outputCol=None, outputType="array<float>")
         Sets params for this VectorConverter.
+
+        .. versionadded:: 2.0.0
         """
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))

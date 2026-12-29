@@ -1,5 +1,6 @@
 package com.github.jelmerk.spark.conversion
 
+import com.github.jelmerk.spark.annotation.Since
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.Transformer
 import org.apache.spark.ml.linalg.{Vector, Vectors}
@@ -13,6 +14,7 @@ import org.apache.spark.sql.functions.{col, udf}
 import org.apache.spark.sql.types.{ArrayType, DataType, DoubleType, FloatType, StructType}
 
 /** Companion class for VectorConverter. */
+@Since("2.0.0")
 object VectorConverter extends DefaultParamsReadable[VectorConverter]
 
 /** The values of `outputType`. */
@@ -29,6 +31,7 @@ private[conversion] trait VectorConverterParams extends HasInputCol with HasOutp
     *
     * @group param
     */
+  @Since("2.0.0")
   final val outputType: Param[String] = new Param[String](
     this,
     "outputType",
@@ -37,6 +40,7 @@ private[conversion] trait VectorConverterParams extends HasInputCol with HasOutp
   )
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getOutputType: String = $(outputType)
 
   setDefault(outputType -> OutputTypes.FloatArray)
@@ -61,21 +65,26 @@ private[conversion] trait VectorConverterParams extends HasInputCol with HasOutp
   *   identifier
   */
 @SuppressWarnings(Array("CollectionIndexOnNonIndexedSeq"))
+@Since("2.0.0")
 class VectorConverter(override val uid: String)
     extends Transformer
     with VectorConverterParams
     with Logging
     with DefaultParamsWritable {
 
+  @Since("2.0.0")
   def this() = this(Identifiable.randomUID("conv"))
 
   /** @group setParam */
+  @Since("2.0.0")
   def setInputCol(value: String): this.type = set(inputCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setOutputCol(value: String): this.type = set(outputCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setOutputType(value: String): this.type = set(outputType, value)
 
   override def transform(dataset: Dataset[_]): DataFrame = {

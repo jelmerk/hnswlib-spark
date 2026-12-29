@@ -32,6 +32,8 @@ class KnnSimilarityEvaluator(
     ...     exactNeighborsCol="exact",
     ... )
     >>> recall = evaluator.evaluate(model.transform(queries))
+
+    .. versionadded:: 2.0.0
     """
 
     _java_class = "com.github.jelmerk.spark.knn.evaluation.KnnSimilarityEvaluator"
@@ -69,24 +71,32 @@ class KnnSimilarityEvaluator(
     def getApproximateNeighborsCol(self) -> str:
         """
         Gets the value of approximateNeighborsCol or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.approximateNeighborsCol)
 
     def setApproximateNeighborsCol(self, value: str) -> "KnnSimilarityEvaluator":
         """
         Sets the value of :py:attr:`approximateNeighborsCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(approximateNeighborsCol=value)
 
     def getExactNeighborsCol(self) -> str:
         """
         Gets the value of exactNeighborsCol or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.exactNeighborsCol)
 
     def setExactNeighborsCol(self, value: str) -> "KnnSimilarityEvaluator":
         """
         Sets the value of :py:attr:`exactNeighborsCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(exactNeighborsCol=value)
 

@@ -1,6 +1,7 @@
 package com.github.jelmerk.spark.linalg
 
 import com.github.jelmerk.hnswlib.util.VectorUtils
+import com.github.jelmerk.spark.annotation.Since
 import org.apache.spark.internal.Logging
 import org.apache.spark.ml.Transformer
 import org.apache.spark.ml.linalg.{DenseVector, SparseVector, Vector}
@@ -14,6 +15,7 @@ import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types._
 
 /** Companion class for Normalizer. */
+@Since("2.0.0")
 object Normalizer extends DefaultParamsReadable[Normalizer]
 
 /** Scales vectors to unit length (L2 norm). The output column has the type of the input column, which can be a Spark ML
@@ -36,6 +38,7 @@ object Normalizer extends DefaultParamsReadable[Normalizer]
   *   identifier
   */
 @SuppressWarnings(Array("CollectionIndexOnNonIndexedSeq"))
+@Since("2.0.0")
 class Normalizer(override val uid: String)
     extends Transformer
     with HasInputCol
@@ -43,12 +46,15 @@ class Normalizer(override val uid: String)
     with Logging
     with DefaultParamsWritable {
 
+  @Since("2.0.0")
   def this() = this(Identifiable.randomUID("norm"))
 
   /** @group setParam */
+  @Since("2.0.0")
   def setInputCol(value: String): this.type = set(inputCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setOutputCol(value: String): this.type = set(outputCol, value)
 
   override def transform(dataset: Dataset[_]): DataFrame = dataset.schema(getInputCol).dataType match {

@@ -37,6 +37,8 @@ class ScalarQuantizerModel(
 ):
     """
     Model fitted by :py:class:`ScalarQuantizer`. Transforms vectors into codes of one byte per dimension.
+
+    .. versionadded:: 2.1.0
     """
 
     _java_class = "com.github.jelmerk.spark.quantization.ScalarQuantizerModel"
@@ -45,6 +47,8 @@ class ScalarQuantizerModel(
     def minimum(self) -> float:
         """
         Lower end of the range.
+
+        .. versionadded:: 2.1.0
         """
         assert self._java_obj is not None
         return self._call_java("getMinimum")
@@ -53,6 +57,8 @@ class ScalarQuantizerModel(
     def maximum(self) -> float:
         """
         Upper end of the range.
+
+        .. versionadded:: 2.1.0
         """
         assert self._java_obj is not None
         return self._call_java("getMaximum")
@@ -61,6 +67,8 @@ class ScalarQuantizerModel(
     def dimensions(self) -> int:
         """
         Number of dimensions of the vectors.
+
+        .. versionadded:: 2.1.0
         """
         assert self._java_obj is not None
         return self._call_java("getDimensions")
@@ -68,12 +76,16 @@ class ScalarQuantizerModel(
     def setInputCol(self, value: str) -> "ScalarQuantizerModel":
         """
         Sets the value of :py:attr:`inputCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(inputCol=value)
 
     def setOutputCol(self, value: str) -> "ScalarQuantizerModel":
         """
         Sets the value of :py:attr:`outputCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(outputCol=value)
 
@@ -115,6 +127,8 @@ class ScalarQuantizer(
     ... )
     >>> with closing_stages(pipeline.fit(items)) as model:
     ...     model.transform(queries).show()
+
+    .. versionadded:: 2.1.0
     """
 
     _java_class = "com.github.jelmerk.spark.quantization.ScalarQuantizer"
@@ -152,42 +166,56 @@ class ScalarQuantizer(
     def getConfidenceInterval(self) -> float:
         """
         Gets the value of confidenceInterval or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.confidenceInterval)
 
     def getSampleSize(self) -> int:
         """
         Gets the value of sampleSize or its default value.
+
+        .. versionadded:: 2.1.0
         """
         return self.getOrDefault(self.sampleSize)
 
     def setInputCol(self, value: str) -> "ScalarQuantizer":
         """
         Sets the value of :py:attr:`inputCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(inputCol=value)
 
     def setOutputCol(self, value: str) -> "ScalarQuantizer":
         """
         Sets the value of :py:attr:`outputCol`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(outputCol=value)
 
     def setConfidenceInterval(self, value: float) -> "ScalarQuantizer":
         """
         Sets the value of :py:attr:`confidenceInterval`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(confidenceInterval=value)
 
     def setSampleSize(self, value: int) -> "ScalarQuantizer":
         """
         Sets the value of :py:attr:`sampleSize`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(sampleSize=value)
 
     def setSeed(self, value: int) -> "ScalarQuantizer":
         """
         Sets the value of :py:attr:`seed`.
+
+        .. versionadded:: 2.1.0
         """
         return self._set(seed=value)
 
@@ -202,6 +230,8 @@ class ScalarQuantizer(
     ) -> "ScalarQuantizer":
         """
         Sets params for this ScalarQuantizer.
+
+        .. versionadded:: 2.1.0
         """
         kwargs = self._input_kwargs
         return self._set(**_without_none(kwargs))

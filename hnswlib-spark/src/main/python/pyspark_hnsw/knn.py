@@ -30,6 +30,8 @@ __all__ = [
 class KnnModel(JavaModel):
     """
     Base class for nearest neighbor search models.
+
+    .. versionadded:: 2.0.0
     """
 
     def partitionSummaries(self) -> DataFrame:
@@ -38,6 +40,8 @@ class KnnModel(JavaModel):
         memory its index uses in bytes (``ramBytesUsed``), the number of searches its replicas answered since the model
         was created (``numSearches``), the time they spent on them in milliseconds (``searchMillis``), and the hosts
         serving its replicas.
+
+        .. versionadded:: 2.0.0
         """
         assert self._java_obj is not None
         return self._call_java("partitionSummaries")
@@ -45,6 +49,8 @@ class KnnModel(JavaModel):
     def close(self) -> None:
         """
         Releases the spark resources associated with this model and its copies. Afterward none of them can be used.
+
+        .. versionadded:: 2.0.0
         """
         assert self._java_obj is not None
         self._java_obj.close()
@@ -52,6 +58,8 @@ class KnnModel(JavaModel):
     def isClosed(self) -> bool:
         """
         Whether :py:meth:`close` was called on this model or one of its copies.
+
+        .. versionadded:: 2.0.0
         """
         assert self._java_obj is not None
         return self._java_obj.isClosed()
@@ -92,12 +100,16 @@ class _KnnModelParams(HasFeaturesCol, HasPredictionCol):
     def getQueryPartitionsCol(self) -> str:
         """
         Gets the value of queryPartitionsCol or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.queryPartitionsCol)
 
     def getK(self) -> int:
         """
         Gets the value of k or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.k)
 
@@ -171,42 +183,56 @@ class _KnnParams(_KnnModelParams):
     def getNumThreads(self) -> int:
         """
         Gets the value of numThreads.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.numThreads)
 
     def getNumReplicas(self) -> int:
         """
         Gets the value of numReplicas or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.numReplicas)
 
     def getIdentifierCol(self) -> str:
         """
         Gets the value of identifierCol or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.identifierCol)
 
     def getPartitionCol(self) -> str:
         """
         Gets the value of partitionCol or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.partitionCol)
 
     def getInitialModelPath(self) -> str:
         """
         Gets the value of initialModelPath or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.initialModelPath)
 
     def getNumPartitions(self) -> int:
         """
         Gets the value of numPartitions or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.numPartitions)
 
     def getDistanceFunction(self) -> str:
         """
         Gets the value of distanceFunction or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.distanceFunction)
 
@@ -258,18 +284,24 @@ class _HnswParams(_HnswModelParams, _KnnParams):
     def getEf(self) -> int:
         """
         Gets the value of ef or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.ef)
 
     def getM(self) -> int:
         """
         Gets the value of m or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.m)
 
     def getEfConstruction(self) -> int:
         """
         Gets the value of efConstruction or its default value.
+
+        .. versionadded:: 2.0.0
         """
         return self.getOrDefault(self.efConstruction)
 
@@ -289,6 +321,8 @@ class BruteForceSimilarityModel(
     The partitions of the index are served by long running Spark tasks that each occupy :py:attr:`numThreads` cores
     until the model is closed. Call :py:meth:`close`, or use the model as a context manager, when it is no longer
     needed.
+
+    .. versionadded:: 2.0.0
     """
 
     _java_class = "com.github.jelmerk.spark.knn.bruteforce.BruteForceSimilarityModel"
@@ -296,24 +330,32 @@ class BruteForceSimilarityModel(
     def setQueryPartitionsCol(self, value: str) -> "BruteForceSimilarityModel":
         """
         Sets the value of :py:attr:`queryPartitionsCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(queryPartitionsCol=value)
 
     def setK(self, value: int) -> "BruteForceSimilarityModel":
         """
         Sets the value of :py:attr:`k`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(k=value)
 
     def setPredictionCol(self, value: str) -> "BruteForceSimilarityModel":
         """
         Sets the value of :py:attr:`predictionCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(predictionCol=value)
 
     def setFeaturesCol(self, value: str) -> "BruteForceSimilarityModel":
         """
         Sets the value of :py:attr:`featuresCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(featuresCol=value)
 
@@ -348,6 +390,8 @@ class BruteForceSimilarity(
     ... )
     >>> with similarity.fit(items) as model:
     ...     model.transform(queries).show()
+
+    .. versionadded:: 2.0.0
     """
 
     _input_kwargs: Dict[str, Any]
@@ -379,66 +423,88 @@ class BruteForceSimilarity(
     def setIdentifierCol(self, value: str) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`identifierCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(identifierCol=value)
 
     def setPartitionCol(self, value: str) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`partitionCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(partitionCol=value)
 
     def setQueryPartitionsCol(self, value: str) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`queryPartitionsCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(queryPartitionsCol=value)
 
     def setNumThreads(self, value: int) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`numThreads`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(numThreads=value)
 
     def setNumPartitions(self, value: int) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`numPartitions`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(numPartitions=value)
 
     def setNumReplicas(self, value: int) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`numReplicas`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(numReplicas=value)
 
     def setK(self, value: int) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`k`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(k=value)
 
     def setDistanceFunction(self, value: str) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`distanceFunction`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(distanceFunction=value)
 
     def setInitialModelPath(self, value: str) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`initialModelPath`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(initialModelPath=value)
 
     def setPredictionCol(self, value: str) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`predictionCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(predictionCol=value)
 
     def setFeaturesCol(self, value: str) -> "BruteForceSimilarity":
         """
         Sets the value of :py:attr:`featuresCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(featuresCol=value)
 
@@ -480,6 +546,8 @@ class HnswSimilarityModel(
     The partitions of the index are served by long running Spark tasks that each occupy :py:attr:`numThreads` cores
     until the model is closed. Call :py:meth:`close`, or use the model as a context manager, when it is no longer
     needed.
+
+    .. versionadded:: 2.0.0
     """
 
     _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarityModel"
@@ -487,24 +555,32 @@ class HnswSimilarityModel(
     def setQueryPartitionsCol(self, value: str) -> "HnswSimilarityModel":
         """
         Sets the value of :py:attr:`queryPartitionsCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(queryPartitionsCol=value)
 
     def setK(self, value: int) -> "HnswSimilarityModel":
         """
         Sets the value of :py:attr:`k`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(k=value)
 
     def setPredictionCol(self, value: str) -> "HnswSimilarityModel":
         """
         Sets the value of :py:attr:`predictionCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(predictionCol=value)
 
     def setFeaturesCol(self, value: str) -> "HnswSimilarityModel":
         """
         Sets the value of :py:attr:`featuresCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(featuresCol=value)
 
@@ -542,6 +618,8 @@ class HnswSimilarity(
     ... )
     >>> with similarity.fit(items) as model:
     ...     model.transform(queries).show()
+
+    .. versionadded:: 2.0.0
     """
 
     _java_class = "com.github.jelmerk.spark.knn.hnsw.HnswSimilarity"
@@ -574,84 +652,112 @@ class HnswSimilarity(
     def setIdentifierCol(self, value: str) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`identifierCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(identifierCol=value)
 
     def setPartitionCol(self, value: str) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`partitionCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(partitionCol=value)
 
     def setQueryPartitionsCol(self, value: str) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`queryPartitionsCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(queryPartitionsCol=value)
 
     def setNumThreads(self, value: int) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`numThreads`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(numThreads=value)
 
     def setNumPartitions(self, value: int) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`numPartitions`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(numPartitions=value)
 
     def setNumReplicas(self, value: int) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`numReplicas`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(numReplicas=value)
 
     def setK(self, value: int) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`k`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(k=value)
 
     def setDistanceFunction(self, value: str) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`distanceFunction`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(distanceFunction=value)
 
     def setM(self, value: int) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`m`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(m=value)
 
     def setEf(self, value: int) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`ef`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(ef=value)
 
     def setEfConstruction(self, value: int) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`efConstruction`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(efConstruction=value)
 
     def setInitialModelPath(self, value: str) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`initialModelPath`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(initialModelPath=value)
 
     def setPredictionCol(self, value: str) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`predictionCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(predictionCol=value)
 
     def setFeaturesCol(self, value: str) -> "HnswSimilarity":
         """
         Sets the value of :py:attr:`featuresCol`.
+
+        .. versionadded:: 2.0.0
         """
         return self._set(featuresCol=value)
 

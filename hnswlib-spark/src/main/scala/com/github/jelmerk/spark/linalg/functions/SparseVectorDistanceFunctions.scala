@@ -1,9 +1,11 @@
 package com.github.jelmerk.spark.linalg.functions
 
+import com.github.jelmerk.spark.annotation.Since
 import math.{abs, pow, sqrt}
 import org.apache.spark.ml.linalg.SparseVector
 
 /** Distance functions for sparse Spark ML vectors. */
+@Since("2.0.0")
 object SparseVectorDistanceFunctions {
 
   /** Calculates the cosine distance.
@@ -16,6 +18,7 @@ object SparseVectorDistanceFunctions {
     * @return
     *   Cosine distance between u and v.
     */
+  @Since("2.0.0")
   def cosineDistance(u: SparseVector, v: SparseVector): Double = {
     val distance = 1 - innerProduct(u, v) / (norm(u) * norm(v))
 
@@ -32,6 +35,7 @@ object SparseVectorDistanceFunctions {
     * @return
     *   Inner product between u and v.
     */
+  @Since("2.0.0")
   def innerProductDistance(u: SparseVector, v: SparseVector): Double = 1 - innerProduct(u, v)
 
   /** Calculates the Bray Curtis distance.
@@ -44,6 +48,7 @@ object SparseVectorDistanceFunctions {
     * @return
     *   Bray Curtis distance between u and v.
     */
+  @Since("2.0.0")
   def brayCurtisDistance(u: SparseVector, v: SparseVector): Double = {
     val uIndices = u.indices
     val vIndices = v.indices
@@ -107,6 +112,7 @@ object SparseVectorDistanceFunctions {
     * @return
     *   Canberra distance between u and v.
     */
+  @Since("2.0.0")
   def canberraDistance(u: SparseVector, v: SparseVector): Double = {
     val uIndices = u.indices
     val vIndices = v.indices
@@ -157,6 +163,7 @@ object SparseVectorDistanceFunctions {
     * @return
     *   Correlation distance between u and v.
     */
+  @Since("2.0.0")
   def correlationDistance(u: SparseVector, v: SparseVector): Double = {
 
     val x = -u.values.sum / u.size
@@ -247,6 +254,7 @@ object SparseVectorDistanceFunctions {
     * @return
     *   Euclidean distance between u and v.
     */
+  @Since("2.0.0")
   def euclideanDistance(u: SparseVector, v: SparseVector): Double = {
     val uIndices = u.indices
     val vIndices = v.indices
@@ -297,6 +305,7 @@ object SparseVectorDistanceFunctions {
     * @return
     *   Manhattan distance between u and v.
     */
+  @Since("2.0.0")
   def manhattanDistance(u: SparseVector, v: SparseVector): Double = {
     val uIndices = u.indices
     val vIndices = v.indices

@@ -1,8 +1,10 @@
 package com.github.jelmerk.spark.linalg.functions
 
+import com.github.jelmerk.spark.annotation.Since
 import org.apache.spark.ml.linalg.{DenseVector, SparseVector, Vector}
 
 /** Distance functions for Spark ML vectors, which can be dense or sparse. */
+@Since("2.0.0")
 object VectorDistanceFunctions {
 
   /** Calculates the cosine distance.
@@ -15,6 +17,7 @@ object VectorDistanceFunctions {
     * @return
     *   Cosine distance between u and v.
     */
+  @Since("2.0.0")
   def cosineDistance(u: Vector, v: Vector): Double = (u, v) match {
     case (ud: DenseVector, vd: DenseVector)   => DenseVectorDistanceFunctions.cosineDistance(ud, vd)
     case (us: SparseVector, vs: SparseVector) => SparseVectorDistanceFunctions.cosineDistance(us, vs)
@@ -32,6 +35,7 @@ object VectorDistanceFunctions {
     * @return
     *   Inner product between u and v.
     */
+  @Since("2.0.0")
   def innerProduct(u: Vector, v: Vector): Double = (u, v) match {
     case (ud: DenseVector, vd: DenseVector)   => DenseVectorDistanceFunctions.innerProduct(ud, vd)
     case (us: SparseVector, vs: SparseVector) => SparseVectorDistanceFunctions.innerProductDistance(us, vs)
@@ -49,6 +53,7 @@ object VectorDistanceFunctions {
     * @return
     *   Bray Curtis distance between u and v.
     */
+  @Since("2.0.0")
   def brayCurtisDistance(u: Vector, v: Vector): Double = (u, v) match {
     case (ud: DenseVector, vd: DenseVector)   => DenseVectorDistanceFunctions.brayCurtisDistance(ud, vd)
     case (us: SparseVector, vs: SparseVector) => SparseVectorDistanceFunctions.brayCurtisDistance(us, vs)
@@ -66,6 +71,7 @@ object VectorDistanceFunctions {
     * @return
     *   Canberra distance between u and v.
     */
+  @Since("2.0.0")
   def canberraDistance(u: Vector, v: Vector): Double = (u, v) match {
     case (ud: DenseVector, vd: DenseVector)   => DenseVectorDistanceFunctions.canberraDistance(ud, vd)
     case (us: SparseVector, vs: SparseVector) => SparseVectorDistanceFunctions.canberraDistance(us, vs)
@@ -83,6 +89,7 @@ object VectorDistanceFunctions {
     * @return
     *   Correlation distance between u and v.
     */
+  @Since("2.0.0")
   def correlationDistance(u: Vector, v: Vector): Double = (u, v) match {
     case (ud: DenseVector, vd: DenseVector)   => DenseVectorDistanceFunctions.correlationDistance(ud, vd)
     case (us: SparseVector, vs: SparseVector) => SparseVectorDistanceFunctions.correlationDistance(us, vs)
@@ -100,6 +107,7 @@ object VectorDistanceFunctions {
     * @return
     *   Euclidean distance between u and v.
     */
+  @Since("2.0.0")
   def euclideanDistance(u: Vector, v: Vector): Double = (u, v) match {
     case (ud: DenseVector, vd: DenseVector)   => DenseVectorDistanceFunctions.euclideanDistance(ud, vd)
     case (us: SparseVector, vd: DenseVector)  => SparseVectorDistanceFunctions.euclideanDistance(us, vd.toSparse)
@@ -117,6 +125,7 @@ object VectorDistanceFunctions {
     * @return
     *   Manhattan distance between u and v.
     */
+  @Since("2.0.0")
   def manhattanDistance(u: Vector, v: Vector): Double = (u, v) match {
     case (ud: DenseVector, vd: DenseVector)   => DenseVectorDistanceFunctions.manhattanDistance(ud, vd)
     case (us: SparseVector, vs: SparseVector) => SparseVectorDistanceFunctions.manhattanDistance(us, vs)

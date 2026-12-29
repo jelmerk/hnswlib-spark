@@ -1,6 +1,7 @@
 package com.github.jelmerk.spark.quantization
 
 import com.github.jelmerk.hnswlib.core.quantization.{ScalarQuantizer => CoreScalarQuantizer}
+import com.github.jelmerk.spark.annotation.Since
 import org.apache.spark.ml.{Estimator, Model}
 import org.apache.spark.ml.linalg.{DenseVector, Vector}
 import org.apache.spark.ml.linalg.SQLDataTypes.VectorType
@@ -77,18 +78,21 @@ private[quantization] trait ScalarQuantizerParams extends Params with HasInputCo
   * @param uid
   *   identifier
   */
+@Since("2.1.0")
 class ScalarQuantizer(override val uid: String)
     extends Estimator[ScalarQuantizerModel]
     with ScalarQuantizerParams
     with HasSeed
     with DefaultParamsWritable {
 
+  @Since("2.1.0")
   def this() = this(Identifiable.randomUID("sq8"))
 
   /** Param for the share of values that falls within the range, centered on the median. Default: 0.9999
     *
     * @group param
     */
+  @Since("2.1.0")
   final val confidenceInterval = new DoubleParam(
     this,
     "confidenceInterval",
@@ -97,6 +101,7 @@ class ScalarQuantizer(override val uid: String)
   )
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getConfidenceInterval: Double = $(confidenceInterval)
 
   /** Param for the number of vectors the range is computed from. Fitting on more vectors than this computes the range
@@ -104,27 +109,34 @@ class ScalarQuantizer(override val uid: String)
     *
     * @group param
     */
+  @Since("2.1.0")
   final val sampleSize =
     new IntParam(this, "sampleSize", "number of vectors the range is computed from", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getSampleSize: Int = $(sampleSize)
 
   setDefault(confidenceInterval -> CoreScalarQuantizer.DEFAULT_CONFIDENCE_INTERVAL, sampleSize -> 25000)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setInputCol(value: String): this.type = set(inputCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setOutputCol(value: String): this.type = set(outputCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setSeed(value: Long): this.type = set(seed, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setConfidenceInterval(value: Double): this.type = set(confidenceInterval, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setSampleSize(value: Int): this.type = set(sampleSize, value)
 
   override def fit(dataset: Dataset[_]): ScalarQuantizerModel = {
@@ -163,6 +175,7 @@ class ScalarQuantizer(override val uid: String)
   override def copy(extra: ParamMap): ScalarQuantizer = defaultCopy(extra)
 }
 
+@Since("2.1.0")
 object ScalarQuantizer extends DefaultParamsReadable[ScalarQuantizer]
 
 /** Model fitted by [[ScalarQuantizer]]. Transforms vectors into [[Sq8Vector]] codes.
@@ -170,6 +183,7 @@ object ScalarQuantizer extends DefaultParamsReadable[ScalarQuantizer]
   * @param uid
   *   identifier
   */
+@Since("2.1.0")
 class ScalarQuantizerModel(override val uid: String)
     extends Model[ScalarQuantizerModel]
     with ScalarQuantizerParams
@@ -179,34 +193,42 @@ class ScalarQuantizerModel(override val uid: String)
     *
     * @group param
     */
+  @Since("2.1.0")
   final val minimum = new DoubleParam(this, "minimum", "lower end of the range")
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getMinimum: Double = $(minimum)
 
   /** Param for the upper end of the range.
     *
     * @group param
     */
+  @Since("2.1.0")
   final val maximum = new DoubleParam(this, "maximum", "upper end of the range")
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getMaximum: Double = $(maximum)
 
   /** Param for the number of dimensions of the vectors.
     *
     * @group param
     */
+  @Since("2.1.0")
   final val dimensions =
     new IntParam(this, "dimensions", "number of dimensions of the vectors", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getDimensions: Int = $(dimensions)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setInputCol(value: String): this.type = set(inputCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setOutputCol(value: String): this.type = set(outputCol, value)
 
   private[quantization] def setMinimum(value: Double): this.type = set(minimum, value)
@@ -216,10 +238,12 @@ class ScalarQuantizerModel(override val uid: String)
   private[quantization] def setDimensions(value: Int): this.type = set(dimensions, value)
 
   /** Identifies the codes this model produces: two models with the same fingerprint encode vectors the same way. */
+  @Since("2.1.0")
   def fingerprint: String =
     Seq(QuantizerTypes.Sq8, getDimensions, getMinimum, getMaximum).mkString(":")
 
   /** Encodes a single vector. */
+  @Since("2.1.0")
   def encode(vector: Array[Float]): Sq8Vector = ScalarQuantizerModel.encode(quantizer, vector)
 
   override def transform(dataset: Dataset[_]): DataFrame = {
@@ -243,6 +267,7 @@ class ScalarQuantizerModel(override val uid: String)
     CoreScalarQuantizer.create(getMinimum.toFloat, getMaximum.toFloat, getDimensions)
 }
 
+@Since("2.1.0")
 object ScalarQuantizerModel extends DefaultParamsReadable[ScalarQuantizerModel] {
 
   private def encode(quantizer: CoreScalarQuantizer, vector: Array[Float]): Sq8Vector = {

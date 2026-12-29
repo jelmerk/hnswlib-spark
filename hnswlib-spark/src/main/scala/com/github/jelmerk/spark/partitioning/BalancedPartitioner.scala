@@ -7,6 +7,7 @@ import scala.reflect.runtime.universe.TypeTag
 import scala.util.Random
 
 import com.github.jelmerk.hnswlib.scala.Index
+import com.github.jelmerk.spark.annotation.Since
 import com.github.jelmerk.spark.knn.DistanceFunctionNames
 import org.apache.hadoop.fs.Path
 import org.apache.spark.internal.Logging
@@ -35,6 +36,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
     *
     * @group param
     */
+  @Since("2.1.0")
   final val distanceFunction = new Param[String](
     this,
     "distanceFunction",
@@ -43,25 +45,30 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
   )
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getDistanceFunction: String = $(distanceFunction)
 
   /** Param for the name of the column the partition of an item is written to. Default: `partition`
     *
     * @group param
     */
+  @Since("2.1.0")
   final val partitionCol = new Param[String](this, "partitionCol", "column name for the partition of an item")
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getPartitionCol: String = $(partitionCol)
 
   /** Param for the name of the column the partitions to search for a query are written to. Default: `partitions`
     *
     * @group param
     */
+  @Since("2.1.0")
   final val queryPartitionsCol =
     new Param[String](this, "queryPartitionsCol", "column name for the partitions to search for a query")
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getQueryPartitionsCol: String = $(queryPartitionsCol)
 
   /** Param for how the partitions to search are selected. `fixed` selects the `numProbe` nearest partitions. `adaptive`
@@ -70,6 +77,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
     *
     * @group param
     */
+  @Since("2.1.0")
   final val probeStrategy = new Param[String](
     this,
     "probeStrategy",
@@ -78,35 +86,42 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
   )
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getProbeStrategy: String = $(probeStrategy)
 
   /** Param for the number of partitions to search with the `fixed` strategy. Default: 4
     *
     * @group param
     */
+  @Since("2.1.0")
   final val numProbe = new IntParam(this, "numProbe", "number of partitions to search", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getNumProbe: Int = $(numProbe)
 
   /** Param for the minimum number of partitions to search with the `adaptive` strategy. Default: 1
     *
     * @group param
     */
+  @Since("2.1.0")
   final val minProbe =
     new IntParam(this, "minProbe", "minimum number of partitions to search", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getMinProbe: Int = $(minProbe)
 
   /** Param for the maximum number of partitions to search with the `adaptive` strategy. Default: 8
     *
     * @group param
     */
+  @Since("2.1.0")
   final val maxProbe =
     new IntParam(this, "maxProbe", "maximum number of partitions to search", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getMaxProbe: Int = $(maxProbe)
 
   /** Param for the relative distance within which the `adaptive` strategy searches additional partitions. A query that
@@ -114,6 +129,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
     *
     * @group param
     */
+  @Since("2.1.0")
   final val probeEpsilon = new DoubleParam(
     this,
     "probeEpsilon",
@@ -122,6 +138,7 @@ private[partitioning] trait BalancedPartitionerModelParams extends Params with H
   )
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getProbeEpsilon: Double = $(probeEpsilon)
 
   setDefault(
@@ -169,19 +186,23 @@ private[partitioning] trait BalancedPartitionerParams
     *
     * @group param
     */
+  @Since("2.1.0")
   final val numPartitions = new IntParam(this, "numPartitions", "number of partitions", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getNumPartitions: Int = $(numPartitions)
 
   /** Param for the number of fine clusters the partitions are built from. Default: 64 times `numPartitions`
     *
     * @group param
     */
+  @Since("2.1.0")
   final val numFineClusters =
     new IntParam(this, "numFineClusters", "number of fine clusters", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getNumFineClusters: Int = $(numFineClusters)
 
   /** Param for the fraction of items sampled to compute the fine clusters. Default: enough items for about 100 per
@@ -189,6 +210,7 @@ private[partitioning] trait BalancedPartitionerParams
     *
     * @group param
     */
+  @Since("2.1.0")
   final val sampleFraction = new DoubleParam(
     this,
     "sampleFraction",
@@ -197,12 +219,14 @@ private[partitioning] trait BalancedPartitionerParams
   )
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getSampleFraction: Double = $(sampleFraction)
 
   /** Param for how much larger or smaller than the average a partition can be. Default: 0.05
     *
     * @group param
     */
+  @Since("2.1.0")
   final val balanceTolerance = new DoubleParam(
     this,
     "balanceTolerance",
@@ -211,6 +235,7 @@ private[partitioning] trait BalancedPartitionerParams
   )
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getBalanceTolerance: Double = $(balanceTolerance)
 
   /** Param for the split factor. Fine clusters larger than the number of items divided by `splitFactor` times
@@ -218,9 +243,11 @@ private[partitioning] trait BalancedPartitionerParams
     *
     * @group param
     */
+  @Since("2.1.0")
   final val splitFactor = new IntParam(this, "splitFactor", "split factor", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getSplitFactor: Int = $(splitFactor)
 
   /** Param for the maximum number of passes that refine the partitions after packing. 0 disables refinement. Default:
@@ -228,10 +255,12 @@ private[partitioning] trait BalancedPartitionerParams
     *
     * @group param
     */
+  @Since("2.1.0")
   final val maxRefinementPasses =
     new IntParam(this, "maxRefinementPasses", "maximum number of refinement passes", ParamValidators.gtEq(0))
 
   /** @group getParam */
+  @Since("2.1.0")
   final def getMaxRefinementPasses: Int = $(maxRefinementPasses)
 
   /** Param for the number of fine clusters above which they are computed in two levels: a coarse clustering into about
@@ -239,6 +268,7 @@ private[partitioning] trait BalancedPartitionerParams
     *
     * @group expertParam
     */
+  @Since("2.1.0")
   final val twoLevelThreshold = new IntParam(
     this,
     "twoLevelThreshold",
@@ -247,6 +277,7 @@ private[partitioning] trait BalancedPartitionerParams
   )
 
   /** @group expertGetParam */
+  @Since("2.1.0")
   final def getTwoLevelThreshold: Int = $(twoLevelThreshold)
 
   /** Param for the number of fine clusters above which nearest clusters are found with an HNSW index over the cluster
@@ -255,6 +286,7 @@ private[partitioning] trait BalancedPartitionerParams
     *
     * @group expertParam
     */
+  @Since("2.1.0")
   final val centroidIndexThreshold = new IntParam(
     this,
     "centroidIndexThreshold",
@@ -263,6 +295,7 @@ private[partitioning] trait BalancedPartitionerParams
   )
 
   /** @group expertGetParam */
+  @Since("2.1.0")
   final def getCentroidIndexThreshold: Int = $(centroidIndexThreshold)
 
   setDefault(
@@ -318,6 +351,7 @@ private[partitioning] object VectorExtraction extends Serializable {
 }
 
 /** Companion class for BalancedPartitioner. */
+@Since("2.1.0")
 object BalancedPartitioner extends DefaultParamsReadable[BalancedPartitioner]
 
 /** Assigns items to balanced partitions so that items close to each other end up in the same partition, and selects the
@@ -353,72 +387,94 @@ object BalancedPartitioner extends DefaultParamsReadable[BalancedPartitioner]
   * @param uid
   *   identifier
   */
+@Since("2.1.0")
 class BalancedPartitioner(override val uid: String)
     extends Estimator[BalancedPartitionerModel]
     with BalancedPartitionerParams
     with Logging
     with DefaultParamsWritable {
 
+  @Since("2.1.0")
   def this() = this(Identifiable.randomUID("balanced_partitioner"))
 
   /** @group setParam */
+  @Since("2.1.0")
   def setFeaturesCol(value: String): this.type = set(featuresCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setDistanceFunction(value: String): this.type = set(distanceFunction, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setPartitionCol(value: String): this.type = set(partitionCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setProbeStrategy(value: String): this.type = set(probeStrategy, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setNumProbe(value: Int): this.type = set(numProbe, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setMinProbe(value: Int): this.type = set(minProbe, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setMaxProbe(value: Int): this.type = set(maxProbe, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setProbeEpsilon(value: Double): this.type = set(probeEpsilon, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setNumPartitions(value: Int): this.type = set(numPartitions, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setNumFineClusters(value: Int): this.type = set(numFineClusters, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setSampleFraction(value: Double): this.type = set(sampleFraction, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setBalanceTolerance(value: Double): this.type = set(balanceTolerance, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setSplitFactor(value: Int): this.type = set(splitFactor, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setMaxRefinementPasses(value: Int): this.type = set(maxRefinementPasses, value)
 
   /** @group expertSetParam */
+  @Since("2.1.0")
   def setTwoLevelThreshold(value: Int): this.type = set(twoLevelThreshold, value)
 
   /** @group expertSetParam */
+  @Since("2.1.0")
   def setCentroidIndexThreshold(value: Int): this.type = set(centroidIndexThreshold, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setSeed(value: Long): this.type = set(seed, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setMaxIter(value: Int): this.type = set(maxIter, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setTol(value: Double): this.type = set(tol, value)
 
   override def fit(dataset: Dataset[_]): BalancedPartitionerModel = {
@@ -667,6 +723,7 @@ class BalancedPartitioner(override val uid: String)
   * @param numPartitions
   *   number of partitions
   */
+@Since("2.1.0")
 class BalancedPartitionerModel private[partitioning] (
     override val uid: String,
     val numPartitions: Int,
@@ -679,27 +736,35 @@ class BalancedPartitionerModel private[partitioning] (
     with AutoCloseable {
 
   /** @group setParam */
+  @Since("2.1.0")
   def setFeaturesCol(value: String): this.type = set(featuresCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setPartitionCol(value: String): this.type = set(partitionCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setProbeStrategy(value: String): this.type = set(probeStrategy, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setNumProbe(value: Int): this.type = set(numProbe, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setMinProbe(value: Int): this.type = set(minProbe, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setMaxProbe(value: Int): this.type = set(maxProbe, value)
 
   /** @group setParam */
+  @Since("2.1.0")
   def setProbeEpsilon(value: Double): this.type = set(probeEpsilon, value)
 
   private[partitioning] def centroidIndex: Index[Int, Array[Double], CentroidItem, Double] = sharedIndex.index
@@ -769,6 +834,7 @@ class BalancedPartitionerModel private[partitioning] (
     )
 
   /** Returns the number of items and fine clusters in each partition, as counted when the partitioner was fitted. */
+  @Since("2.1.0")
   def partitionSizes(): DataFrame = {
     val numItems    = Packing.loads(clusterSizes, clusterPartitions, numPartitions)
     val numClusters = Packing.loads(Array.fill(clusterPartitions.length)(1L), clusterPartitions, numPartitions)
@@ -807,6 +873,7 @@ class BalancedPartitionerModel private[partitioning] (
 private[partitioning] final case class ClusterData(cluster: Int, partition: Int, size: Long, centroid: Array[Double])
 
 /** Companion class for BalancedPartitionerModel. */
+@Since("2.1.0")
 object BalancedPartitionerModel extends MLReadable[BalancedPartitionerModel] {
 
   private implicit val format: Formats = DefaultFormats.withLong

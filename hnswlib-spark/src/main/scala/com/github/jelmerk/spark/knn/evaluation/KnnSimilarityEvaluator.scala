@@ -2,6 +2,7 @@ package com.github.jelmerk.spark.knn.evaluation
 
 import scala.reflect.runtime.universe._
 
+import com.github.jelmerk.spark.annotation.Since
 import org.apache.spark.ml.evaluation.Evaluator
 import org.apache.spark.ml.param.{Param, ParamMap}
 import org.apache.spark.ml.util.{DefaultParamsReadable, DefaultParamsWritable, Identifiable}
@@ -10,6 +11,7 @@ import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types.{ArrayType, IntegerType, LongType, StringType, StructField, StructType}
 
 /** Companion class for KnnSimilarityEvaluator. */
+@Since("2.0.0")
 object KnnSimilarityEvaluator extends DefaultParamsReadable[KnnSimilarityEvaluator]
 
 /** Measures the recall of an approximate nearest neighbor search: the fraction of the exact nearest neighbors that the
@@ -32,33 +34,41 @@ object KnnSimilarityEvaluator extends DefaultParamsReadable[KnnSimilarityEvaluat
   *   identifier
   */
 @SuppressWarnings(Array("CollectionIndexOnNonIndexedSeq"))
+@Since("2.0.0")
 class KnnSimilarityEvaluator(override val uid: String) extends Evaluator with DefaultParamsWritable {
 
+  @Since("2.0.0")
   def this() = this(Identifiable.randomUID("knn_eval"))
 
   /** Param for the column name for the approximate results. Default: "approximateNeighbors"
     *
     * @group param
     */
+  @Since("2.0.0")
   final val approximateNeighborsCol =
     new Param[String](this, "approximateNeighborsCol", "column containing the approximate neighbors")
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getApproximateNeighborsCol: String = $(approximateNeighborsCol)
 
   /** @group setParam */
+  @Since("2.0.0")
   final def setApproximateNeighborsCol(value: String): this.type = set(approximateNeighborsCol, value)
 
   /** Param for the column name for the exact results. Default: "exactNeighbors"
     *
     * @group param
     */
+  @Since("2.0.0")
   final val exactNeighborsCol = new Param[String](this, "exactNeighborsCol", "column containing the exact neighbors")
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getExactNeighborsCol: String = $(exactNeighborsCol)
 
   /** @group setParam */
+  @Since("2.0.0")
   final def setExactNeighborsCol(value: String): this.type = set(exactNeighborsCol, value)
 
   /** Returns the fraction of the exact neighbors that are among the approximate neighbors, over all rows. Returns 1

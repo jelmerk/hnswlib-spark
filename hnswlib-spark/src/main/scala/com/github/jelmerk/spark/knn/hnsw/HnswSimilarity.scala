@@ -10,6 +10,7 @@ import com.github.jelmerk.hnswlib.scala.{DistanceFunction, Item, ObjectSerialize
 import com.github.jelmerk.hnswlib.scala.hnsw._
 import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.registration.PartitionAndReplica
+import com.github.jelmerk.spark.annotation.Since
 import com.github.jelmerk.spark.knn._
 import org.apache.spark.ml.param._
 import org.apache.spark.ml.util._
@@ -74,6 +75,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val ef = new IntParam(
     this,
     "ef",
@@ -82,6 +84,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
   )
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getEf: Int = $(ef)
 
   /** Param for the maximum number of links of an item, `2 * m` in the bottom layer (> 0). Higher values find more of
@@ -90,6 +93,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val m = new IntParam(
     this,
     "m",
@@ -98,6 +102,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
   )
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getM: Int = $(m)
 
   /** Param for the length of the list of nearest items while building (> 0). Higher values build a better graph, but
@@ -105,6 +110,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val efConstruction = new IntParam(
     this,
     "efConstruction",
@@ -113,6 +119,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
   )
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getEfConstruction: Int = $(efConstruction)
 
   setDefault(m -> 16, efConstruction -> 200, ef -> 200)
@@ -122,6 +129,7 @@ private[hnsw] trait HnswParams extends KnnAlgorithmParams with HnswModelParams {
 private[hnsw] trait HnswModelParams extends KnnModelParams
 
 /** Companion class for HnswSimilarityModel. */
+@Since("2.0.0")
 object HnswSimilarityModel extends MLReadable[HnswSimilarityModel] {
 
   private[hnsw] class HnswModelReader
@@ -139,6 +147,7 @@ object HnswSimilarityModel extends MLReadable[HnswSimilarityModel] {
   * The partitions of the index are served by long running Spark tasks that each occupy `numThreads` cores until the
   * model is closed. Call `close` when the model is no longer needed.
   */
+@Since("2.0.0")
 abstract class HnswSimilarityModel extends KnnModelBase[HnswSimilarityModel] with HnswModelParams with MLWritable
 
 private[knn] class HnswSimilarityModelImpl[
@@ -183,6 +192,7 @@ private[knn] class HnswSimilarityModelImpl[
 
 }
 
+@Since("2.0.0")
 object HnswSimilarity extends DefaultParamsReadable[HnswSimilarity]
 
 /** Approximate nearest neighbor search with the Hierarchical Navigable Small World (HNSW) algorithm, proposed by Malkov
@@ -214,21 +224,26 @@ object HnswSimilarity extends DefaultParamsReadable[HnswSimilarity]
   * @param uid
   *   identifier
   */
+@Since("2.0.0")
 class HnswSimilarity(override val uid: String)
     extends KnnAlgorithm[HnswSimilarityModel](uid)
     with HnswParams
     with HnswIndexLoader
     with HnswModelCreator {
 
+  @Since("2.0.0")
   def this() = this(Identifiable.randomUID("hnsw"))
 
   /** @group setParam */
+  @Since("2.0.0")
   def setM(value: Int): this.type = set(m, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setEf(value: Int): this.type = set(ef, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setEfConstruction(value: Int): this.type = set(efConstruction, value)
 
   override protected def createIndex[TId, TVector, TItem <: Item[TId, TVector] with Product, TDistance](

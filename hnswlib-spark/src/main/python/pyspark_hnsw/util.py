@@ -74,6 +74,8 @@ def closing_stages(model: PipelineModel) -> Iterator[PipelineModel]:
     Context manager that closes every stage of a pipeline model that has a close method, including the stages of
     nested pipeline models. All stages are closed even when closing one of them fails, in which case the first failure
     is raised.
+
+    .. versionadded:: 2.1.0
     """
     try:
         yield model

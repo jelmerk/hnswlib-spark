@@ -21,6 +21,7 @@ import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.index.IndexServerFactory
 import com.github.jelmerk.registration.{PartitionAndReplica, RegistrationServerFactory}
 import com.github.jelmerk.registration.RegistrationClient
+import com.github.jelmerk.spark.annotation.Since
 import com.github.jelmerk.spark.quantization.{QuantizerMetadata, Sq8Vector}
 import com.github.jelmerk.spark.util.{IndexFiles, SerializableConfiguration}
 import org.apache.hadoop.fs.Path
@@ -228,18 +229,22 @@ private[knn] trait KnnModelParams extends Params with HasFeaturesCol with HasPre
     *
     * @group param
     */
+  @Since("2.0.0")
   final val queryPartitionsCol = new Param[String](this, "queryPartitionsCol", "column name for the query partitions")
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getQueryPartitionsCol: String = $(queryPartitionsCol)
 
   /** Param for the number of nearest neighbors to return (> 0). Default: 5
     *
     * @group param
     */
+  @Since("2.0.0")
   final val k = new IntParam(this, "k", "number of neighbors to find", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getK: Int = $(k)
 
   setDefault(
@@ -287,18 +292,22 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val identifierCol = new Param[String](this, "identifierCol", "column name for the row identifier")
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getIdentifierCol: String = $(identifierCol)
 
   /** Param for the number of partitions the index is split into (> 0). Must be set.
     *
     * @group param
     */
+  @Since("2.0.0")
   final val numPartitions = new IntParam(this, "numPartitions", "number of partitions", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getNumPartitions: Int = $(numPartitions)
 
   /** Param for the number of additional copies of each partition (>= 0). More replicas search more queries at the same
@@ -306,10 +315,12 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val numReplicas =
     new IntParam(this, "numReplicas", "number of index replicas to create when querying", ParamValidators.gtEq(0))
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getNumReplicas: Int = $(numReplicas)
 
   /** Param for the number of cores each partition is built and searched with (> 0). Cannot exceed the number of cores
@@ -317,9 +328,11 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val numThreads = new IntParam(this, "numThreads", "number of threads to use per index", ParamValidators.gt(0))
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getNumThreads: Int = $(numThreads)
 
   /** Param for the distance function to use. One of "bray-curtis", "canberra", "cosine", "correlation", "euclidean",
@@ -327,9 +340,11 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val distanceFunction = new Param[String](this, "distanceFunction", "distance function to use")
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getDistanceFunction: String = $(distanceFunction)
 
   /** Param for the column name for the partition of each item, an integer between 0 and `numPartitions` - 1. When
@@ -337,9 +352,11 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val partitionCol = new Param[String](this, "partitionCol", "column name for the partition identifier")
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getPartitionCol: String = $(partitionCol)
 
   /** Param for the path of a saved model to add the items to. All the items of the saved model are included in the
@@ -347,9 +364,11 @@ private[knn] trait KnnAlgorithmParams extends KnnModelParams {
     *
     * @group param
     */
+  @Since("2.0.0")
   final val initialModelPath = new Param[String](this, "initialModelPath", "path to the initial model")
 
   /** @group getParam */
+  @Since("2.0.0")
   final def getInitialModelPath: String = $(initialModelPath)
 
   setDefault(identifierCol -> "id", distanceFunction -> DistanceFunctionNames.Cosine, numReplicas -> 0)
@@ -574,6 +593,7 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
     *
     * @group param
     */
+  @Since("2.0.0")
   final val partitionedByColumn = new BooleanParam(
     this,
     "partitionedByColumn",
@@ -586,6 +606,7 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
     *
     * @group param
     */
+  @Since("2.0.0")
   final val distanceFunction = new Param[String](this, "distanceFunction", "distance function the index was built with")
 
   private[knn] def setDistanceFunction(value: String): this.type = set(distanceFunction, value)
@@ -595,6 +616,7 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
     *
     * @group param
     */
+  @Since("2.1.0")
   final val quantizerFingerprint = new Param[String](
     this,
     "quantizerFingerprint",
@@ -604,24 +626,30 @@ private[knn] abstract class KnnModelBase[TModel <: KnnModelBase[TModel]]
   private[knn] def setQuantizerFingerprint(value: String): this.type = set(quantizerFingerprint, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setFeaturesCol(value: String): this.type = set(featuresCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setPredictionCol(value: String): this.type = set(predictionCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setK(value: Int): this.type = set(k, value)
 
   /** Whether [[close]] was called on this model or one of its copies. */
+  @Since("2.0.0")
   def isClosed: Boolean = servingJob.isClosed
 
   /** Returns a DataFrame with a row for each partition: the number of items in it (`size`), the approximate heap memory
     * its index uses in bytes (`ramBytesUsed`), the number of searches its replicas answered since the model was created
     * (`numSearches`), the time they spent on them in milliseconds (`searchMillis`), and the hosts serving its replicas.
     */
+  @Since("2.0.0")
   def partitionSummaries(): DataFrame
 
   private[knn] def assertServing(): Unit = {
@@ -925,36 +953,47 @@ private[knn] abstract class KnnAlgorithm[TModel <: KnnModelBase[TModel]](overrid
     with ModelCreator[TModel] {
 
   /** @group setParam */
+  @Since("2.0.0")
   def setIdentifierCol(value: String): this.type = set(identifierCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setPartitionCol(value: String): this.type = set(partitionCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setQueryPartitionsCol(value: String): this.type = set(queryPartitionsCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setFeaturesCol(value: String): this.type = set(featuresCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setPredictionCol(value: String): this.type = set(predictionCol, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setK(value: Int): this.type = set(k, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setNumPartitions(value: Int): this.type = set(numPartitions, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setDistanceFunction(value: String): this.type = set(distanceFunction, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setNumReplicas(value: Int): this.type = set(numReplicas, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setNumThreads(value: Int): this.type = set(numThreads, value)
 
   /** @group setParam */
+  @Since("2.0.0")
   def setInitialModelPath(value: String): this.type = set(initialModelPath, value)
 
   override def fit(dataset: Dataset[_]): TModel = {
