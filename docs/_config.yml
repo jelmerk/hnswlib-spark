@@ -20,6 +20,8 @@ nav_external_links:
     url: https://github.com/jelmerk/hnswlib-spark/releases
   - title: Scala API (Scaladoc)
     url: https://javadoc.io/doc/com.github.jelmerk/hnswlib-spark_3_5_2.12/latest/index.html
+  - title: Python API
+    url: https://hnswlib-spark.readthedocs.io
 
 plugins:
   - jekyll-tabs
