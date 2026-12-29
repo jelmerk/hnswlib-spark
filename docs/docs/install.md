@@ -118,7 +118,9 @@ dependencies {
 
 ## Databricks
 
-1. Create a cluster if you don’t have one already
+1. Create a cluster in dedicated access mode if you don’t have one already. Clusters in standard access mode and
+   serverless compute run on Spark Connect, which hnswlib spark does not support, see
+   [Spark Connect]({{ site.baseurl }}{% link docs/user_guide/deployment.md %}#spark-connect)
 
 2. In Libraries tab inside your cluster go to Install New -> Maven -> Coordinates and enter the coordinates that
    match the Spark and Scala version of your Databricks runtime:

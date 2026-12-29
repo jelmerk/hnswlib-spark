@@ -11,6 +11,23 @@ nav_order: 4
 The indices only exist in the memory of the executors, so an index whose executor is lost cannot be recovered.
 Avoid ephemeral resources such as AWS spot instances for the executors that hold the index.
 
+## Spark Connect
+
+Hnswlib spark does not support Spark Connect, the client-server mode of Spark that `SparkSession.builder.remote()`
+connects to. Databricks Connect, and Databricks clusters in standard access mode and serverless compute, also run on
+Spark Connect. Use a classic Spark session instead, such as a Databricks cluster in dedicated access mode.
+
+Fitting over Spark Connect fails with
+
+```
+[CONNECT_ML.UNSUPPORTED_EXCEPTION] Generic Spark Connect ML error. Unsupported ML operator, found com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
+```
+
+A Spark Connect server only calls the methods of a fitted model that Spark allows for its own models and their base
+classes, see [SPARK-51059](https://issues.apache.org/jira/browse/SPARK-51059). Methods such as `close()`,
+`partitionSummaries()` and `partitionSizes()` cannot be called over it, and `close()` is what releases the cores that
+the index servers of a model hold.
+
 ## Securing the traffic between index servers
 
 The index servers and the clients that query them talk over gRPC. Every call carries a random token that is generated
