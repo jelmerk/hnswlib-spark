@@ -3,15 +3,62 @@
 Hnswlib spark
 =============
 
-## Description
+**Find the nearest neighbors of millions of vectors on the Spark cluster you already have.**
 
-Spark / PySpark integration for the [hsnwlib](https://github.com/jelmerk/hnswlib) project that was originally part of
-the core hnswlib project.
+Hnswlib Spark builds [HNSW](https://arxiv.org/abs/1603.09320) indices on your Spark executors and queries them from
+ordinary Spark ML pipelines, in Python or Scala. Find similar items, deduplicate records, power recommendations or
+classify by nearest neighbors over a whole table, without exporting embeddings to a separate vector database.
 
-Version 2 of this library is only compatible with spark 3.4.x and above. If you are on an older version you can
-use the [1.x.x](https://github.com/jelmerk/hnswlib-spark/tree/v1) release
+## Why Hnswlib Spark
 
-## 🚀 Quick Links
+- **No extra infrastructure.** The index lives in the memory of your executors and is queried with `transform`, so a
+  nearest neighbor search is just another step in a batch job.
+- **Scales past one machine.** An index is split into partitions, each built in parallel on its own executor. Add
+  replicas to answer more queries at the same time.
+- **Fast as well as large.** The [balanced partitioner](https://www.hnswlib-spark.org/docs/user_guide/partitioning.html)
+  places similar items in the same partition, so a query searches only the few partitions that can hold its neighbors.
+- **Fits in less memory.** [Scalar quantization and PCA](https://www.hnswlib-spark.org/docs/user_guide/reducing_memory.html)
+  cut the memory per item of 1536-dimensional OpenAI embeddings from 6.4 KB to 1.1 KB, at 0.96 recall.
+- **Measurable accuracy.** An exact brute-force search and `KnnSimilarityEvaluator` tell you the recall of your index
+  before you tune it.
+- **Familiar API.** Estimators, models and transformers that fit into `Pipeline`s, save and load like any Spark ML
+  model, and accept `Array[Float]`, `Array[Double]` or Spark ML vectors with cosine, euclidean, inner product and more
+  distance functions.
 
-📖 **[Documentation](https://www.hnswlib-spark.org/)** – Get started with the official documentation.  
-🛠️ **[Examples](https://github.com/jelmerk/hnswlib-spark/tree/master/hnswlib-spark-examples)** – Check out practical examples and use cases.
+## Quick start
+
+```bash
+pip install hnswlib-spark
+```
+
+```python
+from pyspark.sql import SparkSession
+from pyspark_hnsw.knn import HnswSimilarity
+
+spark = SparkSession.builder \
+    .config("spark.jars.packages", "com.github.jelmerk:hnswlib-spark_3_5_2.12:2.1.0") \
+    .getOrCreate()
+
+items = spark.table("items")  # columns: id, features
+
+hnsw = HnswSimilarity(
+    identifierCol="id",
+    featuresCol="features",
+    distanceFunction="cosine",
+    numPartitions=2,
+    numThreads=4,
+    k=10,
+)
+
+with hnsw.fit(items) as model:
+    model.transform(items).write.saveAsTable("neighbors")
+```
+
+Hnswlib Spark supports Spark 3.4 to 4.3. For older Spark versions use the
+[1.x.x](https://github.com/jelmerk/hnswlib-spark/tree/v1) release.
+
+## 🚀 Learn more
+
+📖 **[Documentation](https://www.hnswlib-spark.org/)** – Installation, a user guide and tuning advice.  
+🛠️ **[Examples](https://github.com/jelmerk/hnswlib-spark/tree/master/hnswlib-spark-examples)** – Databricks, EMR,
+Jupyter, quantization and classification examples.
