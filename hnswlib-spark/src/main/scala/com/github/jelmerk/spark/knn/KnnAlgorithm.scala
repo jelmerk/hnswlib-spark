@@ -816,7 +816,7 @@ private[knn] final class ServingTasks(jobGroup: String) extends SparkListener {
   def isStalled(timeout: FiniteDuration): Boolean = finalStageProgress.isStalled(timeout, System.nanoTime())
 
   override def onJobStart(jobStart: SparkListenerJobStart): Unit =
-    if (Option(jobStart.properties).exists(_.getProperty("spark.jobGroup.id") == jobGroup)) {
+    if (Option(jobStart.properties).exists(_.getProperty(JobProperties.JobGroupId) == jobGroup)) {
       jobStart.stageIds.foreach(stages.add)
       val parentIds = jobStart.stageInfos.flatMap(_.parentIds).toSet
       jobStart.stageInfos.map(_.stageId).find(id => !parentIds.contains(id)).foreach(finalStageId = _)
@@ -1506,7 +1506,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
   }
 
   private def withJobGroup[T](sparkContext: SparkContext, groupId: String, description: String)(body: => T): T = {
-    val keys     = Seq("spark.jobGroup.id", "spark.job.description", "spark.job.interruptOnCancel")
+    val keys     = Seq(JobProperties.JobGroupId, JobProperties.JobDescription, JobProperties.JobInterruptOnCancel)
     val previous = keys.map(key => key -> sparkContext.getLocalProperty(key))
 
     sparkContext.setJobGroup(groupId, description)
