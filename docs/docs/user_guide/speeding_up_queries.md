@@ -75,9 +75,10 @@ and searching by `inner-product` therefore finds the same nearest items as `cosi
 
 Whether that makes searches faster depends on the [JDK Vector API](#using-the-jdk-vector-api). On the GloVe word
 vectors without the Vector API, `inner-product` searches took 2,504 µs per query and partition against 2,885 µs for
-`cosine`, 13% less, with the same recall. With the Vector API both took about 1,750 µs, because computing the lengths
-alongside the inner product costs almost nothing when several dimensions are processed at once. Normalizing pays off
-where the Vector API is not used, and is needed anyway for quantized vectors, which cannot be searched by `cosine`.
+`cosine`, 13% less, with the same recall. With the Vector API both took about 1,750 µs. The Vector API makes the
+arithmetic so cheap that each comparison mostly waits for the item's vector to be loaded from memory, so skipping the
+lengths no longer shows. Normalizing pays off where the Vector API is not used, and is needed anyway for quantized
+vectors, which cannot be searched by `cosine`.
 
 In a pipeline the fitted pipeline model normalizes the queries with the same `Normalizer` as the items.
 
