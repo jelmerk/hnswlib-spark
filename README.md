@@ -36,7 +36,7 @@ from pyspark.sql import SparkSession
 from pyspark_hnsw.knn import HnswSimilarity
 
 spark = SparkSession.builder \
-    .config("spark.jars.packages", "com.github.jelmerk:hnswlib-spark_3_5_2.12:2.1.0") \
+    .config("spark.jars.packages", "com.github.jelmerk:hnswlib-spark_3_5_2.12:2.2.0") \
     .getOrCreate()
 
 items = spark.table("items")  # columns: id, features

@@ -38,7 +38,7 @@ variables:
     default: https://storage.yandexcloud.net/yandex-research/ann-datasets/DEEP
   hnswlib_version:
     description: Version of hnswlib-spark to install
-    default: 2.1.0
+    default: 2.2.0
 
 targets:
   dev:

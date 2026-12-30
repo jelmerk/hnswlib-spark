@@ -39,7 +39,7 @@ Use `--var` to override the defaults. `node_type_id` must be an instance type of
 
 | variable          | default                    | description                                                                 |
 |-------------------|----------------------------|-----------------------------------------------------------------------------|
-| `hnswlib_version` | `2.1.0`                    | version of hnswlib-spark to install                                         |
+| `hnswlib_version` | `2.2.0`                    | version of hnswlib-spark to install                                         |
 | `catalog`         | `main`                     | catalog in which the schema is created                                      |
 | `node_type_id`    | `i3.2xlarge`               | instance type of the driver and workers                                     |
 | `num_workers`     | `8`                        | number of workers                                                           |

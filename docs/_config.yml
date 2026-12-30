@@ -55,5 +55,5 @@ defaults:
     values:
       layout: "default"
 
-version_jvm: 2.1.0
-version_py: 2.1.0
+version_jvm: 2.2.0
+version_py: 2.2.0
