@@ -12,7 +12,7 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 import scala.language.higherKinds
 import scala.reflect.ClassTag
 import scala.reflect.runtime.universe._
-import scala.util.{Failure, Success}
+import scala.util.{Failure, Success, Try}
 import scala.util.control.NonFatal
 
 import com.github.jelmerk.auth.{BearerToken, TlsCertificate, TransportSecurity}
@@ -21,6 +21,7 @@ import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.index.IndexServerFactory
 import com.github.jelmerk.registration.{PartitionAndReplica, RegistrationServerFactory}
 import com.github.jelmerk.registration.RegistrationClient
+import com.github.jelmerk.spark.HnswLibConf
 import com.github.jelmerk.spark.annotation.Since
 import com.github.jelmerk.spark.quantization.{QuantizerMetadata, Sq8Vector}
 import com.github.jelmerk.spark.util.{IndexFiles, SerializableConfiguration}
@@ -35,7 +36,13 @@ import org.apache.spark.ml.param.shared.{HasFeaturesCol, HasPredictionCol}
 import org.apache.spark.ml.util.{DefaultParamsWritable, MLReader, MLWriter}
 import org.apache.spark.rdd.RDD
 import org.apache.spark.resource.{ResourceProfileBuilder, TaskResourceRequests}
-import org.apache.spark.scheduler.{SparkListener, SparkListenerJobStart, SparkListenerTaskEnd, SparkListenerTaskStart}
+import org.apache.spark.scheduler.{
+  SparkListener,
+  SparkListenerJobStart,
+  SparkListenerStageSubmitted,
+  SparkListenerTaskEnd,
+  SparkListenerTaskStart
+}
 import org.apache.spark.sql._
 import org.apache.spark.sql.catalyst.ScalaReflection
 import org.apache.spark.sql.functions._
@@ -785,8 +792,8 @@ private[knn] final class TransformServingJob(@transient val job: ServingJob) ext
   val security: TransportSecurity = job.security
 }
 
-/** Counts the tasks of the jobs in a job group that have started and not yet ended. A task ends after its thread has
-  * finished running it.
+/** Counts the tasks of the jobs in a job group that have started and not yet ended, and tracks whether the tasks of the
+  * final stage, which run the index servers, are starting. A task ends after its thread has finished running it.
   *
   * @param jobGroup
   *   the job group
@@ -797,18 +804,45 @@ private[knn] final class ServingTasks(jobGroup: String) extends SparkListener {
 
   private val runningTasks = new AtomicInteger()
 
+  @volatile private var finalStageId = -1
+
+  private val finalStageProgress = new ServingStartProgress
+
   def running: Int = runningTasks.get()
 
+  def servers: Int = finalStageProgress.total
+
+  def pendingServers: Int = finalStageProgress.pending
+
+  def isStalled(timeout: FiniteDuration): Boolean = finalStageProgress.isStalled(timeout, System.nanoTime())
+
   override def onJobStart(jobStart: SparkListenerJobStart): Unit =
-    if (Option(jobStart.properties).exists(_.getProperty("spark.jobGroup.id") == jobGroup)) {
+    if (Option(jobStart.properties).exists(_.getProperty(JobProperties.JobGroupId) == jobGroup)) {
       jobStart.stageIds.foreach(stages.add)
+      val parentIds = jobStart.stageInfos.flatMap(_.parentIds).toSet
+      jobStart.stageInfos.map(_.stageId).find(id => !parentIds.contains(id)).foreach(finalStageId = _)
+    }
+
+  override def onStageSubmitted(stageSubmitted: SparkListenerStageSubmitted): Unit =
+    if (stageSubmitted.stageInfo.stageId == finalStageId) {
+      finalStageProgress.stageSubmitted(stageSubmitted.stageInfo.numTasks, System.nanoTime())
     }
 
   override def onTaskStart(taskStart: SparkListenerTaskStart): Unit =
-    if (stages.contains(taskStart.stageId)) runningTasks.incrementAndGet()
+    if (stages.contains(taskStart.stageId)) {
+      runningTasks.incrementAndGet()
+      if (taskStart.stageId == finalStageId && !taskStart.taskInfo.speculative) {
+        finalStageProgress.taskStarted(System.nanoTime())
+      }
+    }
 
   override def onTaskEnd(taskEnd: SparkListenerTaskEnd): Unit =
-    if (stages.contains(taskEnd.stageId)) runningTasks.decrementAndGet()
+    if (stages.contains(taskEnd.stageId)) {
+      runningTasks.decrementAndGet()
+      if (taskEnd.stageId == finalStageId && !taskEnd.taskInfo.speculative) {
+        finalStageProgress.taskEnded()
+      }
+    }
 }
 
 /** Contains the core knn search logic
@@ -1355,7 +1389,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       if (numReplicas > 0) keyedIndexRdd.partitionBy(new PartitionReplicaIdPartitioner(numPartitions, numReplicas))
       else keyedIndexRdd
 
-    val tls           = if (GrpcTls.enabled(sparkContext.getConf)) Some(TlsCertificate.generate()) else None
+    val tls           = if (HnswLibConf.GrpcTls.get(sparkContext.getConf)) Some(TlsCertificate.generate()) else None
     val security      = TransportSecurity(BearerToken.generate(), tls)
     val driverHost    = sparkContext.getConf.get("spark.driver.host")
     val server        = RegistrationServerFactory.create(driverHost, numPartitions, numReplicas, security)
@@ -1425,9 +1459,16 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           Future.failed(new IllegalStateException("Index servers stopped before all of them registered."))
         )
 
+      val startTimeout = HnswLibConf.ServingStartTimeout.get(sparkContext.getConf)
+
       var registered = false
       try {
-        val registrations = Await.result(Future.firstCompletedOf(Seq(server.registrations, jobEnded)), Duration.Inf)
+        val registrations = awaitRegistrations(
+          Future.firstCompletedOf(Seq(server.registrations, jobEnded)),
+          tasks,
+          startTimeout,
+          numThreads
+        )
         registered = true
         registrations -> new ServingJob(sparkContext, jobGroup, job, security, tasks)
       } finally {
@@ -1443,8 +1484,30 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
 
   }
 
+  private def awaitRegistrations[T](
+      registrations: Future[T],
+      tasks: ServingTasks,
+      startTimeout: Option[FiniteDuration],
+      numThreads: Int
+  ): T = {
+    while (!registrations.isCompleted) {
+      startTimeout.filter(tasks.isStalled).foreach { timeout =>
+        val numServers = tasks.servers
+        throw new IllegalStateException(
+          s"${tasks.pendingServers} of $numServers index servers could not start within $timeout because the " +
+            "cluster has no free cores for them. All index servers of a model run at the same time and hold " +
+            s"$numThreads cores each, ${numServers * numThreads} cores in total. Add executors, lower numPartitions, " +
+            s"numReplicas or numThreads, or raise ${HnswLibConf.ServingStartTimeout.key} to give the cluster more time to " +
+            "scale up."
+        )
+      }
+      Try(Await.ready(registrations, 1.second))
+    }
+    Await.result(registrations, Duration.Zero)
+  }
+
   private def withJobGroup[T](sparkContext: SparkContext, groupId: String, description: String)(body: => T): T = {
-    val keys     = Seq("spark.jobGroup.id", "spark.job.description", "spark.job.interruptOnCancel")
+    val keys     = Seq(JobProperties.JobGroupId, JobProperties.JobDescription, JobProperties.JobInterruptOnCancel)
     val previous = keys.map(key => key -> sparkContext.getLocalProperty(key))
 
     sparkContext.setJobGroup(groupId, description)

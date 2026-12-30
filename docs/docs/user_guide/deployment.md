@@ -11,6 +11,20 @@ nav_order: 4
 The indices only exist in the memory of the executors, so an index whose executor is lost cannot be recovered.
 Avoid ephemeral resources such as AWS spot instances for the executors that hold the index.
 
+## Making room for the index servers
+
+A model runs `numPartitions * (numReplicas + 1)` index servers at the same time, each holding `numThreads` cores until
+the model is closed. Queries against the model need free cores on top of that.
+
+When some of the index servers are waiting for free cores, fitting or loading the model fails once no index server has
+started for the duration in the `spark.hnswlib.serving.startTimeout` setting, 15 minutes by default. An
+autoscaling cluster that adds executors within that time does not fail, and neither does building a large index, since
+that happens in index servers that have already started. Set it to `0` to wait indefinitely, for example:
+
+```
+spark.hnswlib.serving.startTimeout 30min
+```
+
 ## Spark Connect
 
 Hnswlib spark does not support Spark Connect, the client-server mode of Spark that `SparkSession.builder.remote()`

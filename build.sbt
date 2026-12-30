@@ -1,4 +1,4 @@
-import com.typesafe.tools.mima.core.Problem
+import com.typesafe.tools.mima.core.{MissingClassProblem, Problem, ProblemFilters}
 import scalapb.compiler.Version.grpcJavaVersion
 import scalapb.compiler.Version.scalapbVersion
 import sys.process.*
@@ -158,6 +158,10 @@ lazy val uberJar = (project in file("hnswlib-spark"))
     mimaBinaryIssueFilters += { (problem: Problem) =>
       problem.matchName.exists(_.startsWith("com.github.jelmerk.spark."))
     },
+    mimaBinaryIssueFilters ++= Seq(
+      ProblemFilters.exclude[MissingClassProblem]("com.github.jelmerk.spark.knn.GrpcTls"),
+      ProblemFilters.exclude[MissingClassProblem]("com.github.jelmerk.spark.knn.GrpcTls$")
+    ),
     assembly / mainClass := None,
     assembly / assemblyOption ~= {
       _.withIncludeScala(false)
