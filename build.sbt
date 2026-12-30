@@ -152,6 +152,19 @@ lazy val uberJar = (project in file("hnswlib-spark"))
       "-doc-source-url",
       s"https://github.com/jelmerk/hnswlib-spark/tree/v${version.value}€{FILE_PATH}.scala"
     ),
+    // Scaladoc reads comments and @group tags only from source, so params inherited from Spark's shared param
+    // traits (inputCol, featuresCol, ...) would be listed undocumented. Adding Spark's sharedParams.scala to the
+    // doc sources documents them, while -skip-packages org keeps pages for Spark's own classes out.
+    Compile / doc / sources ++= {
+      val sharedParams = "org/apache/spark/ml/param/shared/sharedParams.scala"
+      val mllibSources = ("org.apache.spark" %% "spark-mllib" % sparkVersion.value).sources().intransitive()
+      val outDir       = target.value / "spark-sources"
+      val jars = dependencyResolution.value
+        .retrieve(mllibSources, scalaModuleInfo.value, outDir / "jars", streams.value.log)
+        .fold(w => throw w.resolveException, identity)
+        .filter(_.getName.endsWith("-sources.jar"))
+      jars.distinct.flatMap(jar => IO.unzip(jar, outDir / "src", sharedParams)).distinct
+    },
     mimaPreviousArtifacts := previousStableVersion.value
       .map(v => organization.value %% s"hnswlib-spark_${sparkVersion.value.split('.').take(2).mkString("_")}" % v)
       .toSet,
