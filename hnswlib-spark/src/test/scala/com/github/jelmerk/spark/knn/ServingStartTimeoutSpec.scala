@@ -1,6 +1,6 @@
 package com.github.jelmerk.spark.knn
 
-import com.github.jelmerk.spark.SharedSparkContext
+import com.github.jelmerk.spark.{HnswLibConf, SharedSparkContext}
 import com.github.jelmerk.spark.knn.hnsw.HnswSimilarity
 import org.apache.spark.SparkConf
 import org.apache.spark.sql.DataFrame
@@ -15,7 +15,7 @@ class ServingStartTimeoutSpec extends AnyWordSpec with SharedSparkContext {
 
   import spark.implicits._
 
-  override def conf: SparkConf = super.conf.set(ServingStartTimeout.settingKey, "3s")
+  override def conf: SparkConf = super.conf.set(HnswLibConf.ServingStartTimeout.key, "3s")
 
   private lazy val items: DataFrame =
     (0 until 20).map(i => StartTimeoutRow(i, Array(i.toFloat, (i % 3).toFloat))).toDF()

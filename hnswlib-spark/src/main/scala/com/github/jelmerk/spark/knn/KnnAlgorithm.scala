@@ -21,6 +21,7 @@ import com.github.jelmerk.index.IndexClientFactory
 import com.github.jelmerk.index.IndexServerFactory
 import com.github.jelmerk.registration.{PartitionAndReplica, RegistrationServerFactory}
 import com.github.jelmerk.registration.RegistrationClient
+import com.github.jelmerk.spark.HnswLibConf
 import com.github.jelmerk.spark.annotation.Since
 import com.github.jelmerk.spark.quantization.{QuantizerMetadata, Sq8Vector}
 import com.github.jelmerk.spark.util.{IndexFiles, SerializableConfiguration}
@@ -1388,7 +1389,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
       if (numReplicas > 0) keyedIndexRdd.partitionBy(new PartitionReplicaIdPartitioner(numPartitions, numReplicas))
       else keyedIndexRdd
 
-    val tls           = if (GrpcTls.enabled(sparkContext.getConf)) Some(TlsCertificate.generate()) else None
+    val tls           = if (HnswLibConf.GrpcTls.get(sparkContext.getConf)) Some(TlsCertificate.generate()) else None
     val security      = TransportSecurity(BearerToken.generate(), tls)
     val driverHost    = sparkContext.getConf.get("spark.driver.host")
     val server        = RegistrationServerFactory.create(driverHost, numPartitions, numReplicas, security)
@@ -1458,7 +1459,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           Future.failed(new IllegalStateException("Index servers stopped before all of them registered."))
         )
 
-      val startTimeout = ServingStartTimeout.get(sparkContext.getConf)
+      val startTimeout = HnswLibConf.ServingStartTimeout.get(sparkContext.getConf)
 
       var registered = false
       try {
@@ -1496,7 +1497,7 @@ private[knn] trait IndexServing extends ModelLogging with IndexType {
           s"${tasks.pendingServers} of $numServers index servers could not start within $timeout because the " +
             "cluster has no free cores for them. All index servers of a model run at the same time and hold " +
             s"$numThreads cores each, ${numServers * numThreads} cores in total. Add executors, lower numPartitions, " +
-            s"numReplicas or numThreads, or raise ${ServingStartTimeout.settingKey} to give the cluster more time to " +
+            s"numReplicas or numThreads, or raise ${HnswLibConf.ServingStartTimeout.key} to give the cluster more time to " +
             "scale up."
         )
       }
