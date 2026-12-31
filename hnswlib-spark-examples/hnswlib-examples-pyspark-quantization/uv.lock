@@ -13,14 +13,18 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hnswlib-spark", editable = "../../hnswlib-spark" },
+    { name = "hnswlib-spark", specifier = "==2.2.0" },
     { name = "pyspark", extras = ["ml"], specifier = "==3.5.4" },
 ]
 
 [[package]]
 name = "hnswlib-spark"
-version = "0.0.0"
-source = { editable = "../../hnswlib-spark" }
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e2/1b/ca99f835754458ecb7c4c8dc0db610be4f45f6d7feb60fa31143a05a3c99/hnswlib_spark-2.2.0.tar.gz", hash = "sha256:26f11af45db8c3b60b193b4cb13334a09055c4a481a941e19b5b1262be9ab5a5", size = 12486, upload-time = "2026-12-30T08:02:24.614Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/94/81/898974f85dfa288034d24937768ea1b0d0464d92f142ec73ad37d3bee113/hnswlib_spark-2.2.0-py3-none-any.whl", hash = "sha256:1bf6bc3db706904314fe5c10833ac7151cb8ab9ddd0561477f2baf48adf69554", size = 19419, upload-time = "2026-12-30T08:02:23.765Z" },
+]
 
 [[package]]
 name = "numpy"

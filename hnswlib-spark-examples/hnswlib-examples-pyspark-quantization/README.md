@@ -39,17 +39,12 @@ Make sure you have the following
 - Java 17
 - [uv](https://docs.astral.sh/uv/)
 
-Until quantization is released, build the hnswlib-spark jar for Spark 3.5 from the root of this repository
-
-    sbt uberJar/assembly
-
 ## Running the example
 
-    uv run quantization.py --jar ../../hnswlib-spark/target/scala-2.12/hnswlib-spark-uberjar_3_5-assembly-*.jar
+    uv run quantization.py
 
 | option         | default                | description                                    |
 |----------------|------------------------|------------------------------------------------|
-| `--jar`        |                        | hnswlib-spark assembly jar for Spark 3.5       |
 | `--data-dir`   | `data`                 | folder the word vectors are downloaded to      |
 | `--partitions` | `2`                    | number of index partitions                     |
 | `--threads`    | half the cores minus 1 | threads per index partition                    |

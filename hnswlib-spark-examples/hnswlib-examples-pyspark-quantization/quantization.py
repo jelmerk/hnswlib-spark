@@ -80,7 +80,6 @@ def recall(model: PipelineModel, prediction_col: str, exact: DataFrame, queries:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare a quantized and an unquantized index of GloVe word vectors")
-    parser.add_argument("--jar", required=True, help="hnswlib-spark assembly jar for Spark 3.5")
     parser.add_argument("--data-dir", default="data")
     parser.add_argument("--partitions", type=int, default=2)
     parser.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 2) // 2 - 1))
@@ -89,7 +88,7 @@ def main() -> None:
 
     spark = (
         SparkSession.builder.master("local[*]")
-        .config("spark.jars", args.jar)
+        .config("spark.jars.packages", "com.github.jelmerk:hnswlib-spark_3_5_2.12:2.2.0")
         .config("spark.driver.memory", "8g")
         .config("spark.driver.extraJavaOptions", "--add-modules jdk.incubator.vector")
         .getOrCreate()
