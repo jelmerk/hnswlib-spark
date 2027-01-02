@@ -5,7 +5,7 @@ addSbtPlugin("org.xerial.sbt"          % "sbt-sonatype"    % "3.12.2")
 addSbtPlugin("org.scalameta"           % "sbt-scalafmt"    % "2.6.2")
 addSbtPlugin("com.thesamet"            % "sbt-protoc"      % "1.0.8")
 addSbtPlugin("com.sksamuel.scapegoat" %% "sbt-scapegoat"   % "1.2.13")
-addSbtPlugin("com.typesafe"            % "sbt-mima-plugin" % "1.1.6")
+addSbtPlugin("com.typesafe"            % "sbt-mima-plugin" % "1.2.1")
 
 val sparkVersion = sys.props.get("sparkVersion").orElse(sys.env.get("SPARK_VERSION")).getOrElse("3.5.10")
 
